@@ -466,3 +466,94 @@ describe("reconcileNotebooksWithRemote (v7.47, Notizbuch-Abgleich beim Fokus-Ref
     expect(res.activeId).toBe("wissensbasis"); // aktives Notizbuch würde ungewollt wechseln
   });
 });
+
+// v7.61 (DECISIONS #141): Firefox invalidiert gecachte GETs nach einem PUT nicht
+// (GitHub: max-age=60) – jeder Request muss mit cache:"no-cache" revalidieren.
+// Geprüft wird das tatsächlich an fetch übergebene Options-Objekt je Aufruf.
+describe("cache:no-cache an jedem GitHub-Request (v7.61, #141)", () => {
+  beforeEach(() => { vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const okJson = (data, extra = {}) => ({ ok: true, status: 200, json: async () => data, ...extra });
+  const commitsOf = (n) => Array.from({ length: n }, (_, i) => ({
+    sha: "s" + i, parents: [],
+    commit: { message: "Änderung " + i, committer: { date: "2026-01-01T00:00:00Z" } },
+  }));
+  const opts = (i) => fetch.mock.calls[i][1];
+
+  it("ghGetFile: normaler Pfad", async () => {
+    fetch.mockResolvedValueOnce(okJson({ encoding: "base64", content: utf8ToB64("x"), sha: "a", size: 1 }));
+    await ghGetFile(CFG, "a.md");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(opts(0).cache).toBe("no-cache");
+    expect(opts(0).headers.Authorization).toBe("Bearer PAT");
+  });
+
+  it("ghGetFile: beide Requests des >1-MB-raw-Pfads, raw-Accept bleibt erhalten", async () => {
+    fetch.mockResolvedValueOnce(okJson({ encoding: "none", content: "", sha: "big", size: 2000000 }));
+    fetch.mockResolvedValueOnce({ ok: true, status: 200, text: async () => "RIESIG" });
+    await ghGetFile(CFG, "gross.md", "main");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(opts(0).cache).toBe("no-cache");
+    expect(opts(1).cache).toBe("no-cache");
+    expect(opts(0).headers.Accept).toBe("application/vnd.github+json");
+    expect(opts(1).headers.Accept).toBe("application/vnd.github.raw+json");
+    expect(fetch.mock.calls[1][0]).toContain("?ref=main");
+  });
+
+  it("ghGetBlob", async () => {
+    fetch.mockResolvedValueOnce({ ok: true, status: 200, blob: async () => ({}) });
+    await ghGetBlob(CFG, "bilder/a.png");
+    expect(opts(0).cache).toBe("no-cache");
+    expect(opts(0).headers.Accept).toContain("raw");
+  });
+
+  it("ghListDir", async () => {
+    fetch.mockResolvedValueOnce(okJson([]));
+    await ghListDir(CFG, "notizbuecher");
+    expect(opts(0).cache).toBe("no-cache");
+  });
+
+  it("ghListCommits", async () => {
+    fetch.mockResolvedValueOnce(okJson([]));
+    await ghListCommits(CFG, "a.md");
+    expect(opts(0).cache).toBe("no-cache");
+  });
+
+  it("ghCommitMeta: Hauptrequest und Fallback-Request (exakt 100 Commits ohne Grenze)", async () => {
+    fetch.mockResolvedValueOnce(okJson(commitsOf(100)));
+    fetch.mockResolvedValueOnce({ ok: true, status: 200, headers: { get: () => "" } });
+    await ghCommitMeta(CFG, "a.md");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain("per_page=1");
+    expect(opts(0).cache).toBe("no-cache");
+    expect(opts(1).cache).toBe("no-cache");
+  });
+
+  it("ghCheckRepo", async () => {
+    fetch.mockResolvedValueOnce({ ok: true, status: 200 });
+    await ghCheckRepo(CFG);
+    expect(opts(0).cache).toBe("no-cache");
+  });
+
+  it("ghPutFile: cache gesetzt, Methode/Header/Body bleiben unversehrt", async () => {
+    fetch.mockResolvedValueOnce(okJson({ content: { sha: "n" }, commit: { sha: "c" } }));
+    await ghPutFile(CFG, "x.md", "QjY0", "Nachricht", "alt");
+    const o = opts(0);
+    expect(o.cache).toBe("no-cache");
+    expect(o.method).toBe("PUT");
+    expect(o.headers["Content-Type"]).toBe("application/json");
+    expect(o.headers.Authorization).toBe("Bearer PAT");
+    expect(JSON.parse(o.body)).toEqual({ message: "Nachricht", content: "QjY0", sha: "alt" });
+  });
+
+  it("ghDeleteFile: cache gesetzt, Methode/Header/Body bleiben unversehrt", async () => {
+    fetch.mockResolvedValueOnce({ ok: true, status: 200 });
+    await ghDeleteFile(CFG, "x.md", "weg", "sha1");
+    const o = opts(0);
+    expect(o.cache).toBe("no-cache");
+    expect(o.method).toBe("DELETE");
+    expect(o.headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(o.body)).toEqual({ message: "weg", sha: "sha1" });
+  });
+});

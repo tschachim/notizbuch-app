@@ -4282,7 +4282,7 @@ export default function NotizbuchApp() {
         )}
         {/* Version auf sehr schmalen Screens ausblenden – der Header muss
             samt Historie/Einstellungen in 360 px passen (QA-Finding A3). */}
-        <span className="hidden sm:inline font-mono text-xs text-slate-400">v7.60</span>
+        <span className="hidden sm:inline font-mono text-xs text-slate-400">v7.61</span>
         <span className={"w-2 h-2 rounded-full ml-1 " + dotClass}
           title={
             saveState === "saved" ? "Gespeichert (im Daten-Repo)"
@@ -5440,7 +5440,7 @@ export default function NotizbuchApp() {
           // (Android-App). MUSS beim Versions-Bump zusammen mit dem Literal im
           // Header geändert werden; tests/androidSpeech.test.js vergleicht
           // beide und schlägt bei Abweichung fehl.
-          appVersion="v7.60"
+          appVersion="v7.61"
         />
       )}
     </div>
