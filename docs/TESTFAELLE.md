@@ -19,7 +19,8 @@ Markierungen:
   echten, vom Nutzer lokal auf seinem Windows-Rechner installierten
   Bestandteil außerhalb der Browser-Sandbox, z. B. einen registrierten
   URL-Protokoll-Handler, und/oder einen browsereigenen Erlaubnis-Prompt,
-  der sich nicht per Browser-Fernsteuerung bestätigen lässt). Wird vom
+  der sich nicht per Browser-Fernsteuerung bestätigen lässt, oder einen
+  anderen Browser als den vom Tester bedienten Chromium, z. B. Firefox). Wird vom
   Tester immer als ÜBERSPRUNGEN gemeldet, nie als Fehlschlag – Verifikation
   bleibt dem Nutzer selbst überlassen.
 - **[NUTZER]** (v7.57.1, DECISIONS #121) – braucht eine VOM NUTZER VORHER
@@ -2764,6 +2765,20 @@ E2E-testbar, ohne `state.json` manuell zu manipulieren.
 
 **H2 [OFFEN] Keine Konsolen-Fehler.** Während des gesamten Laufs:
 Browser-Konsole am Ende auf Fehler prüfen und diese als Findings melden.
+
+**H3 [MANUELL][VERBUNDEN][API] Firefox: Chat und Notizbuch bleiben nach dem Speichern
+aktuell (v7.61, DECISIONS #141).** Nur für den Nutzer, in Firefox (verbunden):
+(1) Im Chat eine Frage stellen und die Antwort abwarten. (2) Den Tab ca. 90 s
+sichtbar offen lassen (mehrere Hintergrund-Refreshs). Erwartet: die Antwort
+bleibt durchgehend sichtbar, verschwindet nicht und taucht nicht erst später
+wieder auf. (3) Ein Notizbuch bearbeiten und speichern, dann den Editiermodus
+verlassen und ca. 30 s warten (mindestens ein Hintergrund-Refresh; alternativ
+kurz den Tab wechseln und zurück), danach innerhalb von 60 s nach dem ersten
+Speichern erneut bearbeiten und speichern. Erwartet: keine Warnung „auf einem
+anderen Gerät geändert“ und der zuvor gespeicherte Text ist noch da. Hinweis:
+Der Tester-Agent bedient nur Chromium und meldet diesen Fall daher als
+ÜBERSPRUNGEN; die automatische Absicherung sind die Unit-Tests in
+`tests/github.test.js` (Block „cache:no-cache an jedem GitHub-Request“).
 
 ## I. Android-App (APK 2.0, v7.60, DECISIONS #140)
 

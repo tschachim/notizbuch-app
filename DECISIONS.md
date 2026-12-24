@@ -18927,3 +18927,47 @@ aus `referenz-app.jsx` übernommen.
      - **Betroffene Altentscheidungen.** #30 (Signatur-Regel ersetzt, siehe
        dort); #139 (WebView-Ausblendung nur noch OHNE Brücke, `role="status"`
        an der Hinweiszeile entfällt, Hinweistexte um die App-Codes erweitert).
+
+141. **v7.61, Nutzerbefund Firefox: GitHub-Requests mit
+     `cache: "no-cache"`.**
+     - **Symptom.** In Firefox verschwanden Chat-Antworten und tauchten
+       später wieder auf; bei Notizbüchern kamen SHA-Konflikt-Meldungen
+       („wurde zwischenzeitlich auf einem anderen Gerät geändert …“). In
+       Chrome nie.
+     - **Ursache.** Die Contents-API antwortet mit
+       `Cache-Control: private, max-age=60` + ETag; `ghFetch` rief `fetch`
+       ohne `cache`-Option auf. Chrome verwirft nach einem erfolgreichen
+       PUT/DELETE den gecachten GET derselben URL, Firefox (getestet: 161)
+       nicht und liefert bis zu 60 s den alten Stand. Der 25-s-Hintergrund-
+       Refresh (`maybeRefresh`) las dadurch eine veraltete `state.json` bzw.
+       Notizbuch-Datei und übernahm alten Chat/Text samt alter SHA (Antwort
+       verschwindet); der nächste PUT lief mit veralteter SHA in 409. Auch
+       die Konflikt-Neuladepfade lasen wieder den Cache.
+     - **Messung** (Headless Firefox 161 / Chrome 158 gegen einen lokalen
+       Nachbau mit GitHub-Cache-Headern, Ablauf GET, PUT, GET):
+
+       | Fall | Chrome | Firefox |
+       |---|---|---|
+       | GET nach eigenem PUT, ohne cache-Option | neu | ALT (Cache) |
+       | GET mit `cache: "no-store"` | neu | neu |
+       | GET mit `cache: "no-cache"` | neu | neu; unverändert: Server antwortet 304, JS erhält korrekten Inhalt |
+
+     - **Entscheidung.** Zentral in `ghFetch`:
+       `fetch(url, { cache: "no-cache", ...opts })` – keine Aufrufstelle kann
+       es vergessen, Aufrufer-Optionen behalten Vorrang. Bei PUT/DELETE ist die
+       Option wirkungslos, aber unschädlich, weil Browser nur GET-Antworten
+       cachen. `no-cache` statt
+       `no-store`: erzwingt Revalidierung per If-None-Match, und 304-Antworten
+       zählen bei GitHub nicht gegen das Rate-Limit; `no-store` würde jeden
+       Poll als vollen, zählenden Request schicken. Kein weiterer Umbau an
+       der App.jsx-Logik. Unit-Tests (`tests/github.test.js`) prüfen je
+       Lese-/Schreibpfad das an `fetch` übergebene Options-Objekt; E2E-Fall
+       H3 (manuell, Firefox).
+     - **Restrisiken.** (1) Jeder Poll geht jetzt ans Netz (Revalidierung);
+       unveränderte Dateien kosten nur einen 304, aber mehr Requests und
+       Latenz pro Poll als zuvor. (2) Änderungen anderer Geräte erscheinen
+       jetzt auch in Chrome ohne die bisherigen bis zu 60 s Cache-Verzögerung
+       (gewollt, aber ein sichtbarer Verhaltenswechsel). (3) Das Firefox-
+       Verhalten ist per Unit-Test nur indirekt abgesichert (Option wird
+       gesendet); der Browser-Effekt selbst ist nur manuell prüfbar (H3),
+       der Tester-Agent bedient nur Chromium.

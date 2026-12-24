@@ -7,6 +7,7 @@
 /* - Alle Schreibzugriffe laufen durch eine Warteschlange, weil jeder  */
 /*   Contents-PUT einen Commit auf main erzeugt und parallele Commits  */
 /*   auf denselben Branch kollidieren würden.                          */
+/* - Alle Requests laufen mit cache:"no-cache" (siehe ghFetch, #141).   */
 /* ------------------------------------------------------------------ */
 
 const GH_API = "https://api.github.com";
@@ -34,9 +35,18 @@ function contentsUrl(cfg, path, ref) {
   );
 }
 
+// v7.61 (DECISIONS #141): GitHub antwortet auf Contents-GETs mit
+// "Cache-Control: private, max-age=60" + ETag. Chrome verwirft den gecachten
+// GET nach einem erfolgreichen PUT/DELETE derselben URL, Firefox nicht – dort
+// lieferte der Hintergrund-Refresh bis zu 60 s den ALTEN Stand (Chat-Antwort
+// verschwindet, nächster PUT mit veralteter SHA -> 409). "no-cache" erzwingt
+// die Revalidierung per If-None-Match; unveränderte Dateien kommen als 304
+// zurück, und die zählen bei GitHub nicht gegen das Rate-Limit (deshalb
+// bewusst NICHT "no-store"). Zentral hier, damit keine Aufrufstelle es
+// vergessen kann; Aufrufer-Optionen stehen dahinter und behalten Vorrang.
 async function ghFetch(url, opts) {
   try {
-    return await fetch(url, opts);
+    return await fetch(url, { cache: "no-cache", ...opts });
   } catch (e) {
     throw new Error("Keine Verbindung zu GitHub – bitte Netzwerk prüfen");
   }
