@@ -9,11 +9,13 @@ im Chat benutzen.
 Download (fester Link):
 https://github.com/tschachim/notizbuch-app/releases/download/android-apk/notizbuch.apk
 
-## Umstieg von Version 1.0 auf „Notizbuch 2“
+## Umstieg von Version 1.0 auf die neue App
 
-Version 2.0 hat eine eigene Kennung und heißt „Notizbuch 2“ (DECISIONS #143).
-Sie wird **neben** der alten App installiert und übernimmt deren Verbindung
-(Owner, Repo, PAT, API-Key, Link-Provider). Nichts muss neu eingetippt werden.
+Seit Version 2.0 hat die App eine eigene Kennung (DECISIONS #143). Sie wird
+**neben** der alten App installiert und übernimmt deren Verbindung (Owner, Repo,
+PAT, API-Key, Link-Provider). Nichts muss neu eingetippt werden. Beide Apps
+heißen „Notizbuch“; die alte erkennt man in der App-Info an Version 1.0, nach
+dem Umzug kann sie weg.
 
 1. Die alte App öffnen. Oben steht „Es gibt eine neue App mit
    Spracheingabe.“

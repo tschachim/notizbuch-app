@@ -6,9 +6,6 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
 ## Aus der v7.62-Runde (Modelle und App-Umzug, DECISIONS #142/#143)
 
-- [ ] **Umzug und Mikrofon am Handy prüfen (Testfall I1 ff.).** Der
-      Umzug ist bisher nur im Emulator belegt, die Spracheingabe dort nur in
-      der Verdrahtung. DECISIONS #143.
 - [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach dem Umzug auf ein
       ANDERES Repo (ebenso Abmelden, Neuladen, anderes Repo verbinden) erkennt
       der erste `connect` den Wechsel nicht; lokale Post-its des alten Repos
@@ -26,7 +23,7 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
       `medium`; `MAX_TOKENS` 16000 auch für Haiku 5.5. `src/lib/anthropic.js`,
       DECISIONS #142.
 - [ ] **App-Umzug nach dem Umstieg zurückbauen? (Nutzer fragen).** Hat der
-      Nutzer „Notizbuch 2“, werden Hinweis und Link-Bau nicht mehr gebraucht.
+      Nutzer die neue App, werden Hinweis und Link-Bau nicht mehr gebraucht.
       `src/components/AppUmzug.jsx`, `src/lib/appUmzug.js`, `ImportActivity`,
       DECISIONS #143.
 - [ ] **Editor-Popover bei schmalem Desktop-Fenster (🔵, E2E D24).** Bei
@@ -39,18 +36,16 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
 ## Aus der v7.60-Runde (APK 2.0, 2026-10-17)
 
-Stand: Web-Seite und Android-Dateien liegen im Arbeitsbaum, die APK ist noch
-nicht gebaut oder veröffentlicht. DECISIONS #140 enthält Begründung und
-Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
-Die APK 2.0 erscheint erst als „Notizbuch 2“ (v7.62, DECISIONS #143, siehe
-oben).
+Stand: Die APK 2.0 erschien mit v7.62 als neue App mit eigener Kennung
+(DECISIONS #143), 2.1 änderte nur den Namen (#144). DECISIONS #140 enthält
+Begründung und Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
 
-- [ ] **Geräte-Test der APK 2.0 durch den Nutzer (I1–I14).** Erst am Gerät
+- [ ] **Geräte-Test der APK durch den Nutzer (I2–I14).** Erst am Gerät
       zeigt sich, ob Dienstwahl (Google-Dienst wie Chrome), `UNSTABLE_TEXT`,
       Satzzeichen (Android 13+), Signalton und Sprechpause (~1 s) wie erwartet
       laufen. Bei Problemen den Text aus „Diagnose anzeigen“ in den Chat
       geben; Korrekturen bevorzugt im Web (Mapping, Engine, Dienst, Optionen),
-      ein APK-Fix bekommt `versionCode` 3. DECISIONS #140.
+      ein APK-Fix bekommt den nächsten `versionCode` (4). DECISIONS #140.
 - [ ] **CI (🔵, Entscheidung nötig): `release` bei unverändertem `versionCode`
       nicht rot werden lassen.** Nach dem ersten 2.0-Release macht jeder Push
       auf `main`, der `android/**` oder den Workflow berührt, ohne
@@ -407,6 +402,9 @@ produktbezogenen Beobachtungen; Umgebungs-Eigenheiten des QA-Chrome
 
 ## Erledigt
 
+- [x] **Umzug am Handy prüfen (Testfall I1)** → v7.62, DECISIONS #143: am
+      2027-01-01 vom Nutzer bestätigt. Offen bleibt der Geräte-Test der
+      Spracheingabe (I2–I14), siehe „Aus der v7.60-Runde“.
 - [x] **Ausrollen der APK 2.0 mit Schlüsselskript und Neuinstallation** →
       v7.62, DECISIONS #143: ersetzt durch „Notizbuch 2“ mit eigener Kennung
       und Umzug; offene Schritte siehe „Aus der v7.62-Runde“.

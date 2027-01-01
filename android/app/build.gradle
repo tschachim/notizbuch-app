@@ -26,8 +26,8 @@ android {
         // Bei JEDER Änderung unter android/ um 1 erhöhen: Android spielt ein
         // Update nur bei gleicher Signatur und ohne Versions-Rückschritt ein;
         // der Release-Job prüft das gegen das veröffentlichte APK.
-        versionCode 2
-        versionName "2.0"
+        versionCode 3
+        versionName "2.1"
     }
 
     signingConfigs {

@@ -151,5 +151,5 @@ jobs:
           gh release delete android-apk --yes --cleanup-tag || true
           gh release create android-apk notizbuch.apk \
             --target "$GITHUB_SHA" \
-            --title "Notizbuch 2 Android-App" \
-            --notes "WebView-Huelle um https://tschachim.github.io/notizbuch-app/ mit Spracheingabe (Mikrofon-Knopf). Die App laedt immer die aktuelle Website. Signiert mit festem Schluessel (Zertifikat SHA-256 ${EXPECTED_CERT_SHA256}). Umstieg von der alten App (1.0): Notizbuch 2 neben der alten App installieren, dann in der alten App auf \"In neue App uebernehmen\" tippen und in der neuen bestaetigen. Spaetere Updates: neues APK herunterladen und einfach darueber installieren. Anleitung: android/README.md im Repo."
+            --title "Notizbuch Android-App" \
+            --notes "WebView-Huelle um https://tschachim.github.io/notizbuch-app/ mit Spracheingabe (Mikrofon-Knopf). Die App laedt immer die aktuelle Website. Signiert mit festem Schluessel (Zertifikat SHA-256 ${EXPECTED_CERT_SHA256}). Umstieg von der alten App (1.0): die neue App neben der alten installieren, dann in der alten App auf \"In neue App uebernehmen\" tippen und in der neuen bestaetigen. Spaetere Updates: neues APK herunterladen und einfach darueber installieren. Anleitung: android/README.md im Repo."

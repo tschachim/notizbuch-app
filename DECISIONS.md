@@ -19116,3 +19116,12 @@ aus `referenz-app.jsx` übernommen.
        Umzug in die frisch installierte App tritt sie nicht auf. Möglicher Fix:
        vor dem Neuladen eine Marke setzen, die `connect` als Repo-Wechsel
        auswertet.
+
+144. **APK 2.1: Die Android-App heißt „Notizbuch“ statt „Notizbuch 2“.**
+     - **Anlass.** Nutzer: „aber ich möchte, dass sie notizbuch heißt , nicht
+       notizbuch 2“.
+     - **Entscheidung.** Nur der sichtbare Name ändert sich. Die
+       `applicationId` `io.github.tschachim.notizbuch2` bleibt, sonst wäre es
+       wieder eine andere App ohne die Verbindung. versionCode 3 / 2.1, damit
+       das APK als Update über die installierte 2.0 geht. Die Website bleibt
+       unverändert bei v7.62.

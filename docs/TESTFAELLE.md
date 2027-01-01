@@ -2782,10 +2782,10 @@ Der Tester-Agent bedient nur Chromium und meldet diesen Fall daher als
 ÜBERSPRUNGEN; die automatische Absicherung sind die Unit-Tests in
 `tests/github.test.js` (Block „cache:no-cache an jedem GitHub-Request“).
 
-## I. Android-App („Notizbuch 2“, APK 2.0, DECISIONS #140 und #143)
+## I. Android-App (die neue App, APK 2.1, DECISIONS #140, #143 und #144)
 
 I0 prüft die Web-Verdrahtung der Brücke und I0b den Umzug OHNE Gerät im
-Browser. I1–I14 laufen am Android-Handy des Nutzers mit „Notizbuch 2“ (Release
+Browser. I1–I14 laufen am Android-Handy des Nutzers mit der neuen App (Release
 „android-apk“, Anleitung `android/README.md`; sie wird NEBEN der alten App
 installiert) und sind [MANUELL][NUTZER]: Der Tester-Agent hat kein Gerät und
 meldet sie immer als ÜBERSPRUNGEN, nie als Fehlschlag. Bei Problemen fügt der
@@ -2968,7 +2968,7 @@ neue App übernehmen“ tippen.“, Knopf „Schließen“, kein
 true }))`) schließt ihn.
 Danach aufräumen (Punkt 8 unten).
 
-**I1 [MANUELL][NUTZER] Umzug in „Notizbuch 2“ (v7.62, DECISIONS #143).**
+**I1 [MANUELL][NUTZER] Umzug in die neue App (v7.62, DECISIONS #143).**
 Voraussetzung: Website v7.62 und das neue Release sind veröffentlicht, die alte
 App ist verbunden. (a) Alte App öffnen (ggf. ganz schließen und neu starten):
 oben steht „Es gibt eine neue App mit Spracheingabe.“. NOCH NICHT
@@ -2976,14 +2976,14 @@ installieren, „2. In neue App übernehmen“ antippen → nach wenigen Sekunde
 hat sich keine neue App geöffnet. Bitte zuerst Schritt 1: herunterladen und
 installieren.“ (b) „1. Herunterladen“ antippen, `notizbuch.apk` installieren
 (Play-Protect-Hinweis bestätigen): beide Apps sind vorhanden. (c) In der alten
-App „2. In neue App übernehmen“ antippen → „Notizbuch 2“ öffnet sich mit dem
+App „2. In neue App übernehmen“ antippen → die neue App öffnet sich mit dem
 Dialog „Verbindung aus der alten App übernehmen?“ und Owner/Repo →
 „Übernehmen“. Erwartet: die App lädt neu, Notizbücher und Link-Provider sind
 da, der Mikro-Knopf ist sichtbar, nichts musste eingetippt werden. (d) Bei
 noch laufender neuer App erneut in die alte wechseln und 2 antippen: der Dialog
 erscheint genau einmal → „Abbrechen“, die Verbindung bleibt. Einstellungen →
 „Spracheingabe (Android-App)“ → „Diagnose anzeigen“ nennt
-`"appVersionName":"2.0"` und `"bridge":1`, aber keine Zugangsdaten.
+`"appVersionName":"2.1"` und `"bridge":1`, aber keine Zugangsdaten.
 
 **I2 [MANUELL][NUTZER] Erstes Antippen: Dialog und Live-Text (Hauptfall).**
 Mikro-Knopf antippen → Android-Dialog „Mikrofon“ erscheint → „Bei Nutzung der
@@ -3058,12 +3058,13 @@ sprechen, die Sperrtaste drücken, entsperren. Erwartet wie I5: Das Diktat ist
 beendet, der Zwischentext bleibt stehen, kein Hinweis, ein neues Diktat
 funktioniert.
 
-**I14 [MANUELL][NUTZER] Künftiges APK-Update ohne Datenverlust.** Erst beim
-nächsten APK (versionCode 3 oder höher, gleicher Download-Link): Datei
+**I14 [MANUELL][NUTZER] APK-Update ohne Datenverlust.** Fällig mit dem
+Update auf versionCode 3 (APK 2.1, gleicher Download-Link): Datei
 öffnen und „Aktualisieren“ wählen, NICHT vorher deinstallieren. Erwartet:
 Die Installation klappt, Verbindung, PAT und API-Key bleiben erhalten, die
-Diagnose nennt den neuen `appVersionCode`. Schlägt sie wegen der Signatur
-fehl, ist das ein Fehler der Release-Kette (Fingerabdruck in den Release-Notes
+Diagnose nennt den neuen `appVersionCode`, und der Name unter dem Symbol ist
+„Notizbuch“ (manche Startbildschirme zeigen ihn erst nach einem Neustart;
+maßgeblich ist die App-Info). Schlägt sie wegen der Signatur fehl, ist das ein Fehler der Release-Kette (Fingerabdruck in den Release-Notes
 prüfen).
 
 ---
