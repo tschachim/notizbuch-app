@@ -58,7 +58,8 @@ const needles = () => {
   }
   return list;
 };
-const redact = (s) => needles().reduce((t, n) => t.split(n).join("***"), String(s));
+const redact = (s) => needles().reduce((t, n) => t.split(n).join("***"), String(s))
+  .replace(/notizbuch-umzug:\/\/\S*/g, "[Umzugs-Adresse]");
 const failures = [];
 const fail = (msg) => { failures.push(msg); console.error("UMZUG-FEHLER: " + redact(msg)); };
 
@@ -70,14 +71,16 @@ const adb = (...args) =>
 
 async function waitFor(what, fn, timeoutMs = 90000, stepMs = 500) {
   const t0 = Date.now();
+  let last = "";
   while (Date.now() - t0 < timeoutMs) {
     try {
       const v = await fn();
       if (v) return v;
-    } catch { /* weiter warten */ }
+      last = "";
+    } catch (e) { last = e.message; /* weiter warten */ }
     await sleep(stepMs);
   }
-  throw new Error("Zeitueberschreitung: " + what);
+  throw new Error("Zeitueberschreitung: " + what + (last ? ` (zuletzt: ${last})` : ""));
 }
 
 function connect(url) {
@@ -171,8 +174,59 @@ async function freshPage(cdp, what, trigger) {
 const reload = (cdp) =>
   freshPage(cdp, "Seite neu geladen", () => cdp.send("Page.reload", { ignoreCache: true }));
 
+// Diagnose nach einem Abbruch: je DevTools-Verbindung mitschreiben, was
+// abgefangen wurde und was die Seite an Fehlern meldet.
+const sessions = [];
+function watch(s, cdp) {
+  s.cdp = cdp;
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails: d }) =>
+    s.errors.push(`Ausnahme: ${d.exception?.description || d.text} (${d.url || "?"}:${d.lineNumber})`));
+  cdp.on("Runtime.consoleAPICalled", (p) => {
+    if (p.type === "error") s.errors.push("Konsole: " + p.args.map((a) => a.value ?? a.description).join(" "));
+  });
+  cdp.on("Log.entryAdded", ({ entry: e }) => {
+    if (e.level === "error") s.errors.push(`Log: ${e.text} ${e.url || ""}`);
+  });
+}
+
+// Erst redact(), dann kuerzen: sonst entgeht ihm eine angeschnittene Angabe.
+const short = (v, max = 300) => redact(v).replace(/\s+/g, " ").slice(0, max);
+
+async function diagnose({ app, cdp, requests, errors }) {
+  const log = (line) => console.error("Diagnose " + app.pkg + ": " + line);
+  try {
+    const v = await (await fetch(`http://127.0.0.1:${app.port}/json/version`,
+      { signal: AbortSignal.timeout(5000) })).json();
+    log(short(`${v.Browser} (${v["Android-Package"] || "?"})`));
+  } catch (e) { log("Version nicht lesbar: " + short(e.message)); }
+  try {
+    const list = await (await fetch(`http://127.0.0.1:${app.port}/json`,
+      { signal: AbortSignal.timeout(5000) })).json();
+    log(`${list.length} DevTools-Ziele`);
+    for (const t of list.slice(0, 10)) log("  " + short(`${t.type} ${t.url}`));
+  } catch (e) { log("Zielliste nicht lesbar: " + short(e.message)); }
+  if (!cdp) { log("keine DevTools-Verbindung"); return; }
+  try {
+    const p = await cdp.evaluate(`({ href: location.href, ready: document.readyState,
+      alt: !!window.__alt, text: document.body ? document.body.innerText : "" })`, 5000);
+    log(short(`href=${p.href} readyState=${p.ready} __alt=${p.alt} Textlaenge=${p.text.length}`));
+    log("Text: " + short(p.text, 600));
+  } catch (e) { log("Seite antwortet nicht: " + short(e.message)); }
+  log(`${requests.length} abgefangene Anfragen, index.html ${app.served}x ausgeliefert`);
+  // Auffaellige aeltere zusaetzlich zu den letzten 30.
+  const odd = requests.slice(0, -30)
+    .filter((r) => !r.done || ![200, 204, 401].includes(r.code)).slice(0, 30);
+  for (const r of [...odd, ...requests.slice(-30)]) {
+    log(short(`  ${r.done ? "" : "UNBEANTWORTET "}${r.code ?? "-"} ${r.method} ${r.url}`));
+  }
+  log(`${errors.length} Seitenfehler`);
+  for (const e of errors.slice(0, 15)) log("  " + short(e, 500));
+}
+
 // DevTools der App verbinden, Netz abfangen, mit der Branch-Website neu laden.
 async function attach(app) {
+  const seen = { app, cdp: null, requests: [], errors: [] };
+  sessions.push(seen);
   const pid = await waitFor(app.pkg + " laeuft", () => adb("shell", "pidof", app.pkg));
   const sock = `webview_devtools_remote_${pid}`;
   await waitFor("DevTools-Socket " + app.pkg, () => adb("shell", "cat", "/proc/net/unix").includes(sock));
@@ -183,10 +237,27 @@ async function attach(app) {
   }, 120000);
   const cdp = connect(page.webSocketDebuggerUrl);
   await cdp.ready;
+  watch(seen, cdp);
+  await cdp.send("Runtime.enable");
+  await cdp.send("Log.enable");
+  // Wie im Smoke-Test erst die Live-Seite fertig laden lassen (Verdacht, nicht
+  // belegt: Neuladen mitten im Kaltstart).
+  const at = await cdp.evaluate(`[location.href, document.readyState]`, 5000).catch(() => ["?", "?"]);
+  console.log(short(`Anschluss ${app.pkg}: ${at[0]} ${at[1]}`));
+  const t0 = Date.now();
+  await waitFor("erste Seite fertig " + app.pkg, () => cdp.evaluate(READY, 10000), 120000);
+  console.log(`erste Seite ${app.pkg} fertig nach ${Date.now() - t0} ms`);
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   cdp.on("Fetch.requestPaused", (p) => {
-    answer(app, cdp, p).catch((e) => console.error("Abfangen: " + redact(e.message)));
+    const r = { method: p.request.method, url: p.request.url, done: false };
+    seen.requests.push(r);
+    const send = async (method, params) => {
+      r.code = params.responseCode;
+      await cdp.send(method, params);
+      r.done = true;
+    };
+    answer(app, { send }, p).catch((e) => console.error("Abfangen: " + redact(e.message)));
   });
   await cdp.send("Fetch.enable", {
     patterns: [
@@ -316,9 +387,14 @@ async function main() {
     await flow();
   } catch (e) {
     fail("abgebrochen: " + (e && e.message));
+    for (const s of sessions) {
+      try { await diagnose(s); } catch (d) { console.error("Diagnose fehlgeschlagen: " + redact(d.message)); }
+    }
     try {
-      console.error(redact(adb("logcat", "-d", "-t", "300", "-s",
-        "NotizbuchSpeech:*", "AndroidRuntime:E", "chromium:E", "ActivityTaskManager:I")));
+      // Ohne -t: es kuerzte vermutlich vor dem Filtern (in der CI blieb nichts).
+      const text = adb("logcat", "-d", "-s",
+        "NotizbuchSpeech:*", "AndroidRuntime:E", "chromium:E", "ActivityTaskManager:I");
+      console.error(redact(text).split("\n").slice(-300).join("\n"));
     } catch { /* egal */ }
   }
   try {
