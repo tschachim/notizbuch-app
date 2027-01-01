@@ -29,6 +29,13 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
       Nutzer „Notizbuch 2“, werden Hinweis und Link-Bau nicht mehr gebraucht.
       `src/components/AppUmzug.jsx`, `src/lib/appUmzug.js`, `ImportActivity`,
       DECISIONS #143.
+- [ ] **Editor-Popover bei schmalem Desktop-Fenster (🔵, E2E D24).** Bei
+      1024×768 ragen „Link einfügen“ (57 px), „Textmarker“ (25 px) und
+      „Schriftfarbe“ (16 px) rechts aus dem Fenster; bedienbar bleiben sie.
+      `src/components/DocEditor.jsx`.
+- [ ] **Platzhalter im Chat-Eingabefeld bei 360 px abgeschnitten (🔵, E2E
+      C35).** Der Text braucht drei Zeilen, sichtbar sind zwei. Kürzerer Text
+      genügt; der Anfang „Notiz eintippen“ ist E2E-Selektor. `src/App.jsx`.
 
 ## Aus der v7.60-Runde (APK 2.0, 2026-10-17)
 
