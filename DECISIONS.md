@@ -19078,13 +19078,14 @@ aus `referenz-app.jsx` übernommen.
        `%USERPROFILE%\source\repos\Notebook\Notizbuch-Signatur`, außerhalb des
        Repos; `gh secret set`-Befehle in `android/README.md`.
      - **CI.** Hat das veröffentlichte APK einen anderen Paketnamen, entfällt
-       der versionCode-Vergleich. Der Job `umzug` und
-       `android/tools/umzug-cdp.mjs` (veröffentlichtes 1.0-APK → neues
-       Debug-APK im Emulator, Suche nach Zugangsdaten in logcat und dumpsys)
-       sind vorübergehend und werden vor dem Merge entfernt.
-     - **Restrisiken.** (1) Java und Workflow sind noch nicht ausgeführt;
-       Kompilieren, Lint und den Umzug zwischen zwei Apps zeigt erst die CI,
-       das Verhalten am Handy erst I1. (2) Eine fremde App könnte dasselbe
+       der versionCode-Vergleich. Den Umzug hat ein einmaliger Emulator-Test
+       belegt (Commit 0e2d520, CI-Lauf 53194521997, Android 14, bestanden am
+       2027-01-01, mit der Website des Branches und Testwerten):
+       veröffentlichtes 1.0-APK → neues Debug-APK, Kaltstart und laufende App,
+       Einstellungen feldgenau, keine Zugangsdaten in logcat und dumpsys. Job
+       und Skript gibt es danach nicht mehr.
+     - **Restrisiken.** (1) Geprüft ist der Umzug im Emulator, nicht am
+       Handy; das zeigt erst I1. (2) Eine fremde App könnte dasselbe
        Schema `notizbuch-umzug` anmelden. Android fragt nur nach, wenn ZWEI
        Apps es anmelden: Ist „Notizbuch 2“ noch nicht installiert, öffnet sich
        die fremde App ohne Rückfrage und erhält PAT und API-Key; bei zwei Apps

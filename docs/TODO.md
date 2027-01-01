@@ -6,16 +6,9 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
 ## Aus der v7.62-Runde (Modelle und App-Umzug, DECISIONS #142/#143)
 
-- [ ] **Ausrollen „Notizbuch 2“ (ersetzt die Reihenfolge aus #140).** (1)
-      Signierschlüssel einmalig anlegen, die zwei Secrets setzen
-      (`android/README.md`), `EXPECTED_CERT_SHA256` in
-      `.github/workflows/android.yml` eintragen (noch Platzhalter). (2) Vor dem
-      Merge müssen auf dem Branch die Jobs `check` und `umzug` grün sein, der
-      Probebuild in `check` mit echten Secrets und echtem Fingerabdruck:
-      erster echter Lauf von Java und Workflow. (3) VOR dem Merge Job `umzug`
-      und `android/tools/umzug-cdp.mjs` entfernen. (4) Nach dem Merge zuerst
-      das Release `android-apk` prüfen (Paketname endet auf `notizbuch2`),
-      erst dann den Nutzer um den Umzug bitten: Testfall I1.
+- [ ] **Umzug und Mikrofon am Handy prüfen (Testfall I1 ff.).** Der
+      Umzug ist bisher nur im Emulator belegt, die Spracheingabe dort nur in
+      der Verdrahtung. DECISIONS #143.
 - [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach dem Umzug auf ein
       ANDERES Repo (ebenso Abmelden, Neuladen, anderes Repo verbinden) erkennt
       der erste `connect` den Wechsel nicht; lokale Post-its des alten Repos
