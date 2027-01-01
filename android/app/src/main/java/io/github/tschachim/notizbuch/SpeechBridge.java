@@ -159,7 +159,7 @@ public final class SpeechBridge {
             o.put("autoProvider", auto != null ? auto.flattenToShortString() : "default");
             o.put("formatting", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
             o.put("segmented", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
-            o.put("features", new JSONArray().put("speech").put("webSpeech").put("settings").put("log"));
+            o.put("features", new JSONArray().put("speech").put("webSpeech").put("settings").put("log").put("import"));
         } catch (JSONException | PackageManager.NameNotFoundException | RuntimeException e) {
             log("getInfo: " + e.getClass().getSimpleName());
         }
@@ -210,6 +210,15 @@ public final class SpeechBridge {
                 activity.openAppDetails(t);
             }
         });
+    }
+
+    /**
+     * Die Seite hat ihre Empfangsfunktion für den Umzug angemeldet (DECISIONS
+     * #143). Liegt hier, weil die Web-App nur diese eine Brücke kennt.
+     */
+    @JavascriptInterface
+    public void requestImport() {
+        main.post(activity::deliverImport);
     }
 
     /* ======================= Lebenszyklus (Main-Thread) ======================= */
@@ -660,7 +669,7 @@ public final class SpeechBridge {
     /* ======================= Hilfen ======================= */
 
     /** Main-Thread: ist die Hauptseite die App (https://tschachim.github.io)? */
-    private boolean isAppPage() {
+    boolean isAppPage() {
         String url = web.getUrl();
         if (url == null) return false;
         Uri u = Uri.parse(url);

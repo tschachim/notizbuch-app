@@ -18423,7 +18423,7 @@ aus `referenz-app.jsx` übernommen.
        ausschließlich die APK. (2) Der feste Signierschlüssel darf als
        GitHub-Secret im öffentlichen Repo `tschachim/notizbuch-app` liegen;
        der Nutzer erzeugt ihn SELBST per Skript in seinem PowerShell-Fenster
-       (kein Agent sieht Schlüssel oder Passwort). Aus dem Entwurf
+       (kein Agent sieht Schlüssel oder Passwort; überholt, siehe #143). Aus dem Entwurf
        übernommen, ohne dass hier eine ausdrückliche Einzelzusage
        festgehalten ist: Emulator-Smoke-Job (optional, nicht blockierend),
        Einstellungs- und Diagnose-Abschnitt in der Web-App, Android-Änderungen
@@ -18606,6 +18606,8 @@ aus `referenz-app.jsx` übernommen.
        kein Testgerät; schlägt der erste Versuch fehl, liefert „Kopieren“ alles
        Nötige, und der Nutzer kann ohne neues APK Alternativen probieren.
      - **Signatur: fester Schlüssel (ersetzt die Signatur-Regel aus #30).**
+       (Überholt durch #143: Neuinstallation per Deinstallation,
+       Schlüsselskript und Passwortmanager; es bleibt beim festen Schlüssel.)
        #30 setzte bewusst auf einen Debug-Schlüssel pro Build („kein privater
        Schlüssel im öffentlichen Repo“). Der alte Schlüssel existierte nur
        auf dem flüchtigen Runner und ist unwiederbringlich; Android erlaubt
@@ -18739,7 +18741,7 @@ aus `referenz-app.jsx` übernommen.
        dem Gerät“, Satzzeichen „Aus“. Mapping, Texte und Optionen ändert ein
        Web-Deploy. Ein APK-Fix bekommt `versionCode` 3 und wird über die
        bestehende App installiert (kein Datenverlust, Testfall I14).
-     - **Ausrollreihenfolge.** 0. Freigabe: der Nutzer führt das Skript aus,
+     - **Ausrollreihenfolge** (überholt, siehe #143). 0. Freigabe: der Nutzer führt das Skript aus,
        legt das Passwort im Passwortmanager ab, sichert den Ordner ein
        zweites Mal und gibt den Fingerabdruck weiter; der Orchestrator prüft
        `gh secret list --repo tschachim/notizbuch-app` (die zwei Namen) und
@@ -18971,3 +18973,145 @@ aus `referenz-app.jsx` übernommen.
        Verhalten ist per Unit-Test nur indirekt abgesichert (Option wird
        gesendet); der Browser-Effekt selbst ist nur manuell prüfbar (H3),
        der Tester-Agent bedient nur Chromium.
+
+142. **v7.62: Die vier aktuellen Modelle ersetzen die bisherigen;
+     Recherche-Antworten stehen im `reply`-Feld.**
+     - **Anlass.** Nutzerwunsch „Ergänze mal die aktuellen Modell in der App“,
+       dazu am 2027-01-01 „die älteren modelle können raus“. Also wie schon in
+       #117 ersetzt statt ergänzt: `MODELS` enthält Sonnet 5.6
+       (`claude-sonnet-5-6`, Vorgabe), Fable 5.2, Opus 5.6 und Haiku 5.5, die
+       Auswahl ist eine einfache Liste. Gespeicherte alte IDs bildet
+       `LEGACY_MODEL_IDS`/`normalizeModelId` direkt (ohne Ketten) auf den
+       Nachfolger derselben Familie ab.
+     - **Antwort-Vertrag „alles in `reply`“, für alle Modelle.** Laut
+       API-Doku kommt längerer Text vor einem Tool-Aufruf bei Sonnet 5.6,
+       Opus 5.6 und Fable 5.2 als leerer `thinking`-Block an. Der alte Vertrag
+       (volle Recherche-Antwort als Text VOR `update_notebook`, `reply` nur
+       Bestätigung) verlöre sie. Jetzt: kein Text vor dem Tool-Aufruf;
+       `update_notebook` erst, wenn alle Suchen fertig sind; ein
+       Speicher-Auftrag mit Recherche nennt die Ergebnisse in Kurzform mit
+       Belegen. Kommt trotzdem Text davor, wird er weiter angezeigt (Gates
+       unverändert); Haiku 5.5 liefert Text vor dem Tool-Aufruf weiter als
+       Text: Schreibt es trotz Verbot Prosa UND eine volle `reply`, steht die
+       Antwort doppelt im Chat.
+     - **Quellen nach Adresse.** `<cite url="…">` statt Trefferposition: Beim
+       dynamischen Filtern der Websuche kennt das Modell die Position nicht
+       verlässlich, die Adresse schon. `citeUrlsToIndex`
+       (`src/lib/citations.jsx`) übersetzt in die `index`-Form, erst exakt
+       (ganzer Wert, eine Adresse kann selbst „,http“ enthalten), dann
+       normalisiert; das Linkziel stammt immer aus der Trefferliste,
+       unbekannte Adressen ergeben keine Fußnote. `index`-Marken bleiben
+       lesbar, runde `index`-Öffner werden vor dem Umnummerieren angeglichen
+       (sie zeigten sonst auf die falsche Quelle).
+     - **Kein erzwungenes `tool_choice` mehr.** Sonnet, Fable und Opus lehnen
+       es ab; bei Haiku 5.5 müsste dafür `tools` kürzer werden, was gebundene
+       thinking-Blöcke ungültig machen kann (400). Der Modus `forced` heißt
+       jetzt `notebook` (nur `update_notebook`, `auto`) und erzwingt nichts.
+       `forcedToolChoice`/`supportsForcedToolChoice` und die unerreichbaren
+       Zweige entfallen.
+     - **Keine verlorene Recherche beim Nachfassen.** (a) Die
+       Nachfass-Systemnachricht folgt auch auf einen assistant-Turn, der mit
+       einem Server-Tool-Ergebnis endet; (b) der Neustart „von vorn“ trägt sie
+       ebenfalls; (c) bleibt der Tool-Aufruf aus, liegt aber Antworttext vor,
+       wird er ohne Ops mit Quellen und „(Hinweis: Es wurde nichts ins
+       Notizbuch eingetragen.)“ angezeigt statt „ungültiges Format“.
+       `stop_reason: "model_context_window_exceeded"` zählt wie `max_tokens`
+       (`isTruncated`), nie Ops aus abgeschnittenen Antworten.
+     - **Sonstiges.** `refusalMessage` nennt nach Sonnet 5.6 „Opus 5.6“, sonst
+       „Sonnet 5.6“; Fallbacks bei Ablehnung jetzt für Sonnet, Fable und Opus
+       (Haiku nicht). `APP_VERSION` ist die einzige Stelle für den Bump.
+     - **Verworfen.** `allowed_callers: ["direct"]` für die Websuche, ein
+       geändertes Vorab-Text-Gate, getrennte assistant-Nachrichten, ein
+       eigener Modus für die Nachfrage nach einer Suche: mehr Umfang und
+       Regressionsrisiko.
+     - **Zu beachten.** Standard-`effort` von Sonnet 5.6 ist `medium`, bei
+       Sonnet 5 war es `high` (die App setzt das Feld nicht). Opus 5.6 und
+       Fable 5.2 setzen bei Anthropic 30 Tage Datenaufbewahrung voraus, sonst
+       HTTP 400 mit englischem Rohtext.
+     - **Restrisiken.** (1) Die Angaben zu den Modellen stammen nur aus der
+       API-Doku, bis die Live-Prüfung (C1b, C3) gelaufen ist. Der Simulator
+       (strenger API-Nachbau) zählt auffällige Szenarien von 15, vorher →
+       nachher: Sonnet 5.6, Fable 5.2, Opus 5.6 je 9 → 6; Haiku 5.5 5 → 5;
+       nicht live geprüft. (2) Eine kurze Zwischenbemerkung vor einer Suche
+       bleibt sichtbar. (3) Ohne Tool-Aufruf kennt das Nachfassen die eigene
+       Recherche nicht. (4) Schreibt ein Modell die Antwort trotz Verbot vor
+       den Tool-Aufruf, kann sie verloren gehen. (5) Gegen `update_notebook`
+       neben einer noch offenen Suche hilft nur der Prompt-Satz, kein
+       Code-Netz. (6) Die App sendet bei Fortsetzungen keine Container-ID; ob
+       die Websuche mit dynamischem Filtern sie verlangt, ist ungeprüft. (7)
+       `MAX_TOKENS` bleibt 16000 (thinking zählt mit). (8) Ein noch offener
+       v7.61-Tab kennt die neuen IDs nicht und kann „Sonnet 5“ in
+       `state.json` zurückschreiben; dann steht die Auswahl auf Sonnet 5.6:
+       Tabs neu laden, Android-App neu starten.
+
+143. **v7.62: Neue Android-App „Notizbuch 2“ mit eigener Kennung; die
+     Verbindung zieht per App-Link aus der alten App um.** Ersetzt den
+     Umstieg und die Ausrollreihenfolge aus #140.
+     - **Anlass.** Nutzer: „ich muss ja massiv viel per hand machen, das will
+       ich nicht“ (Deinstallieren, Schlüsselskript, PAT und API-Key neu
+       eintippen).
+     - **Entscheidung: eigene Kennung statt Neuinstallation.**
+       `applicationId` `io.github.tschachim.notizbuch2` (namespace und
+       Java-Pakete bleiben), Name „Notizbuch 2“, versionCode 2 / 2.0. Sie
+       installiert sich neben der alten App; diese lädt weiter die
+       Live-Website und kann deshalb die Verbindung abgeben.
+     - **Weg der Daten.** Die Website zeigt in einer Android-WebView ohne
+       Brücke zwei Schritte (`src/components/AppUmzug.jsx`). „In neue App
+       übernehmen“ ruft `notizbuch-umzug://v1#<nutzlast>` auf (base64url von
+       `{"v":1,"settings":{…}}` mit genau owner, repo, pat, apiKey,
+       linkProviders; höchstens 50000 Zeichen). `ImportActivity` (ohne
+       `BROWSABLE`, also nicht aus Browser-Webseiten auslösbar) hält die
+       Nutzlast nur im Speicher und startet `MainActivity` ohne Daten. Die
+       App-Seite holt sie mit `requestImport()` bzw. bekommt sie bei laufender
+       App über `window.__notizbuchAndroidImport`; sie wird genau einmal
+       ausgeliefert. Gespeichert wird erst nach Bestätigung, eine andere
+       bestehende Verbindung wird dabei genannt. Prüfung der Felder in
+       `src/lib/appUmzug.js`.
+     - **Bewusste Ausnahme von „Zugangsdaten nie in URLs“ (v7.30).** Der Link
+       geht nur auf dem Gerät von App zu App, trägt die Daten nur im
+       Fragment und entsteht erst beim Antippen; übernommen wird erst nach
+       Bestätigung. Die Nutzlast erscheint nie in Log, Diagnose, console oder
+       Oberfläche.
+     - **Signierschlüssel (Nutzerwunsch).** Der Orchestrator legt ihn einmalig
+       an; `android/tools/signierschluessel-erzeugen.ps1` ist gelöscht.
+       Schlüssel, Zertifikat und `passwort.txt` liegen gemeinsam in
+       `%USERPROFILE%\source\repos\Notebook\Notizbuch-Signatur`, außerhalb des
+       Repos; `gh secret set`-Befehle in `android/README.md`.
+     - **CI.** Hat das veröffentlichte APK einen anderen Paketnamen, entfällt
+       der versionCode-Vergleich. Der Job `umzug` und
+       `android/tools/umzug-cdp.mjs` (veröffentlichtes 1.0-APK → neues
+       Debug-APK im Emulator, Suche nach Zugangsdaten in logcat und dumpsys)
+       sind vorübergehend und werden vor dem Merge entfernt.
+     - **Restrisiken.** (1) Java und Workflow sind noch nicht ausgeführt;
+       Kompilieren, Lint und den Umzug zwischen zwei Apps zeigt erst die CI,
+       das Verhalten am Handy erst I1. (2) Eine fremde App könnte dasselbe
+       Schema `notizbuch-umzug` anmelden. Android fragt nur nach, wenn ZWEI
+       Apps es anmelden: Ist „Notizbuch 2“ noch nicht installiert, öffnet sich
+       die fremde App ohne Rückfrage und erhält PAT und API-Key; bei zwei Apps
+       gibt sie eine falsche Wahl preis. Aus der alten WebView nicht prüfbar,
+       deshalb steht Schritt 1 (installieren) vor Schritt 2. (3) Eine fremde
+       installierte App
+       kann der neuen App auch einen eigenen Link schicken; Schutz ist nur der
+       Bestätigungsdialog mit Owner/Repo. (4) Wer den Signatur-Ordner lesen
+       kann, kann Updates signieren; geht er verloren, gibt es keine Updates
+       mehr. Die `gh secret set`-Befehle übergeben die Werte als Argument
+       (kurz in der Prozessliste). (5) Den Hinweis zeigt jede Android-WebView
+       ohne Brücke, auch In-App-Browser fremder Apps. (6) Übertragen wird nur
+       die Verbindung; gerätelokale Einstellungen und die
+       Mikrofon-Freigabe nicht. (7) Das Release „android-apk“ wird ersetzt,
+       und die alte App aktualisiert sich über die Website selbst; wann, ist
+       nicht steuerbar. Ausrollreihenfolge deshalb: vor dem Merge muss der
+       Probebuild in `check` auf dem Branch mit echten Secrets und echtem
+       Fingerabdruck grün sein; nach dem Merge zuerst das Release prüfen
+       (Paketname endet auf `notizbuch2`), erst dann den Nutzer um den Umzug
+       bitten. (8) Ersetzt
+       der Umzug in der neuen App eine Verbindung zu einem ANDEREN Repo, lädt
+       die Seite neu; der erste `connect` danach erkennt den Repo-Wechsel nicht
+       (`connectEpoch === 0`, der Cache `notizbuch:quicknotes` trägt keine
+       Repo-Kennung). Hat das neue Repo kein `quicknotes`-Feld, bleiben alle
+       lokalen Post-its des alten Repos stehen und werden dorthin geschrieben,
+       sonst nur die noch nicht synchronisierten. Dieselbe Lücke gibt es schon
+       bei Abmelden, Neuladen und Verbinden mit einem anderen Repo; beim ersten
+       Umzug in die frisch installierte App tritt sie nicht auf. Möglicher Fix:
+       vor dem Neuladen eine Marke setzen, die `connect` als Repo-Wechsel
+       auswertet.

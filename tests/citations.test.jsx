@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderWithCites, stripCiteTags, citeTagsToDocLinks } from "../src/lib/citations.jsx";
+import { renderWithCites, stripCiteTags, citeTagsToDocLinks, citeUrlsToIndex } from "../src/lib/citations.jsx";
 
 const SOURCES = [
   { url: "https://a.de/x", title: "Quelle A" },
@@ -315,5 +315,206 @@ describe("OPEN_RE-Härtung der runden Variante: verstümmeltes Tag bleibt unange
     const { nodes, footnotes } = renderWithCites('Fakt (cite index="1">belegt</cite>.', N1_SOURCES);
     expect(textOf(nodes)).toBe("Fakt belegt.");
     expect(footnotes).toHaveLength(1);
+  });
+});
+
+// v7.62 (DECISIONS #142): Modelle, die Suchtreffer per Code filtern, belegen
+// Aussagen mit der Adresse statt mit der Position des Treffers.
+describe("url-Form der Quellenmarken (citeUrlsToIndex)", () => {
+  const HITS = [
+    { url: "https://a.example/eins", title: "Eins" },
+    { url: "https://b.example/zwei", title: "Zwei" },
+  ];
+  // Eine Marke um "x" mit dem gegebenen Attributwert, und ihre erwartete Übersetzung.
+  const mark = (url) => '<cite url="' + url + '">x</cite>';
+  const indexed = (index) => '<cite index="' + index + '">x</cite>';
+  const resolve = (url, sources = HITS) => citeUrlsToIndex(mark(url), sources);
+  const hit = (...urls) => urls.map((url) => ({ url, title: url }));
+
+  it("ersetzt nur die Öffner, Text und Schluss-Tags bleiben Zeichen für Zeichen gleich", () => {
+    const text =
+      'Vor  <cite url="https://b.example/zwei">zwei & <b></cite>,\n> dann <cite url="https://a.example/eins">eins</cite> (Ende).';
+    expect(citeUrlsToIndex(text, HITS)).toBe(
+      'Vor  <cite index="2">zwei & <b></cite>,\n> dann <cite index="1">eins</cite> (Ende).'
+    );
+  });
+
+  it.each([
+    ["http statt https", "http://a.example/p", "https://a.example/p"],
+    ["www. nur im Treffer", "https://a.example/p", "https://www.a.example/p"],
+    ["www. nur in der Marke", "https://WWW.a.example/p", "https://a.example/p"],
+    ["Schluss-Schrägstrich", "https://a.example/p/", "https://a.example/p"],
+    ["Fragment", "https://a.example/p", "https://a.example/p#install"],
+    ["&amp;", "https://a.example/p?a=1&amp;b=2", "https://a.example/p?a=1&b=2"],
+    ["Großschreibung im Host", "https://A.Example/p", "https://a.example/p"],
+    ["ohne Schema", "a.example/p", "https://a.example/p"],
+    ["Umlaut dekodiert", "https://de.wikipedia.org/wiki/München", "https://de.wikipedia.org/wiki/M%C3%BCnchen"],
+    ["kodierte Klammern", "https://en.wikipedia.org/wiki/Mercury_%28planet%29", "https://en.wikipedia.org/wiki/Mercury_(planet)"],
+    ["kodiertes Plus", "https://a.example/C%2B%2B", "https://a.example/C++"],
+    ["ungültige Folge, sonst normiert gleich", "http://a.example/M%FCnchen/", "https://a.example/M%FCnchen"],
+  ])("normierter Vergleich: %s", (_name, written, listed) => {
+    expect(resolve(written, hit("https://other.example/", listed))).toBe(indexed("2"));
+  });
+
+  it("der Pfad bleibt bei Groß-/Kleinschreibung unterscheidend", () => {
+    expect(resolve("https://a.example/P", hit("https://a.example/p"))).toBe(indexed(""));
+  });
+
+  it("Abfrageparameter unterscheiden verschiedene Seiten", () => {
+    const pages = hit("https://s.example/p?id=1", "https://s.example/p?id=2");
+    expect(resolve("https://s.example/p?id=2", pages)).toBe(indexed("2"));
+    expect(resolve("https://s.example/p?id=3", pages)).toBe(indexed(""));
+    expect(resolve("https://s.example/p", pages)).toBe(indexed(""));
+  });
+
+  it("exakt gewinnt vor normiert, bei gleicher Adresse die erste Position", () => {
+    const pages = hit("http://a.example/p", "https://a.example/p", "https://a.example/p");
+    expect(resolve("https://a.example/p", pages)).toBe(indexed("2"));
+    expect(resolve("http://a.example/p", pages)).toBe(indexed("1"));
+    expect(resolve("https://a.example/p/", pages)).toBe(indexed("1"));
+  });
+
+  it.each([
+    ["Leerzeichen", "https://b.example/zwei https://a.example/eins", "2,1"],
+    ["Komma und Leerzeichen", "https://a.example/eins, https://b.example/zwei;", "1,2"],
+    ["Komma ohne Leerzeichen", "https://a.example/eins,https://b.example/zwei", "1,2"],
+    ["Semikolon ohne Leerzeichen", "https://a.example/eins;http://b.example/zwei", "1,2"],
+    ["Zeilenumbruch", "https://a.example/eins\nhttps://b.example/zwei", "1,2"],
+    ["bekannte und unbekannte", "https://nix.example/ https://b.example/zwei", "2"],
+    ["Dublette", "https://a.example/eins http://a.example/eins/", "1"],
+  ])("mehrere Adressen: %s", (_name, written, index) => {
+    expect(resolve(written)).toBe(indexed(index));
+  });
+
+  it("ein Komma innerhalb einer Adresse trennt nicht", () => {
+    const pages = hit("https://www.spiegel.de/a-1", "https://www.spiegel.de/a-1,2.html");
+    expect(resolve("https://www.spiegel.de/a-1,2.html", pages)).toBe(indexed("2"));
+  });
+
+  it.each([
+    ["unbekannt", "https://erfunden.example/", HITS],
+    ["leer", "", [...HITS, { title: "ohne Adresse" }]],
+    ["nur Schema", "https://", [{ title: "ohne Adresse" }]],
+    ["javascript:", "javascript:alert(1)", HITS],
+    ["leere Trefferliste", "https://a.example/eins", []],
+    ["keine Trefferliste", "https://a.example/eins", undefined],
+  ])('nicht auflösbar ergibt index="": %s', (_name, written, sources) => {
+    expect(citeUrlsToIndex(mark(written), sources)).toBe(indexed(""));
+  });
+
+  it.each([
+    ["einfache Anführungszeichen", "<cite url='https://b.example/zwei'>"],
+    ["„deutsche“", "<cite url=„https://b.example/zwei“>"],
+    ["“englische”", "<cite url=“https://b.example/zwei”>"],
+    ["weiteres Attribut", '<cite url="https://b.example/zwei" title="Zwei">'],
+    ["Großschreibung", '<CITE URL="https://b.example/zwei">'],
+    ["rund", '(cite url="https://b.example/zwei">'],
+  ])("Öffner-Variante: %s", (_name, opener) => {
+    expect(citeUrlsToIndex("A " + opener + "x</cite> B", HITS)).toBe("A " + indexed("2") + " B");
+  });
+
+  it("ein Apostroph in der Adresse stört nicht", () => {
+    const url = "https://en.wikipedia.org/wiki/Schrödinger's_cat";
+    expect(resolve(url, hit(url))).toBe(indexed("1"));
+  });
+
+  it.each([
+    '(cite url="https://a.example/") 330 Meter hoch.\n> Zitat danach',
+    '(cite url="https://a.example/")330 Meter. 3 > 2 gilt.',
+    '(cite url="https://a.example/" 330 Meter\n> Zitat',
+  ])("verstümmeltes rundes Tag bleibt in allen Funktionen unangetastet – %s", (prose) => {
+    expect(citeUrlsToIndex(prose, HITS)).toBe(prose);
+    expect(stripCiteTags(prose)).toBe(prose);
+    expect(citeTagsToDocLinks(prose, HITS)).toBe(prose);
+  });
+
+  it("der ganze Wert gewinnt vor dem Trennen: eine Adresse kann selbst \",http\" enthalten", () => {
+    const inner = "https://a.example/go?to=x,https://b.example/zwei";
+    expect(resolve(inner, [...HITS, ...hit(inner)])).toBe(indexed("3"));
+    // ohne diesen Treffer wird weiter am Komma getrennt
+    expect(resolve(inner)).toBe(indexed("2"));
+  });
+
+  it.each([
+    ["index vor url", '<cite index="1" url="https://b.example/zwei">', "2"],
+    ["index nach url", '<cite url="https://b.example/zwei" index="1">', "2"],
+    ["rund", '(cite index="1" url="https://b.example/zwei">', "2"],
+    ["unbekannte url", '<cite index="1" url="https://erfunden.example/">', ""],
+  ])("trägt eine Marke index UND url, gilt die url: %s", (_name, opener, index) => {
+    expect(citeUrlsToIndex(opener + "x</cite>", HITS)).toBe(indexed(index));
+  });
+
+  it("stripCiteTags entfernt die runde Form mit index und url auch bei Klammern in der Adresse", () => {
+    expect(stripCiteTags('a (cite index="1" url="https://a.example/x_(y)">b</cite>')).toBe("a b");
+  });
+
+  it("bestehende index-Marken bleiben, auch neben url-Marken", () => {
+    const text = '<cite index="7">alt</cite> (cite index="2">rund</cite> <cite url="https://a.example/eins">neu</cite>';
+    expect(citeUrlsToIndex(text, HITS)).toBe(
+      '<cite index="7">alt</cite> (cite index="2">rund</cite> <cite index="1">neu</cite>'
+    );
+  });
+
+  it("lässt Nicht-Strings unangetastet", () => {
+    expect(citeUrlsToIndex(null, HITS)).toBe(null);
+    expect(citeUrlsToIndex(42, HITS)).toBe(42);
+  });
+
+  it("renderWithCites: Fußnoten tragen die Adresse aus der Trefferliste, nicht die aus dem Modelltext", () => {
+    const text = 'A <cite url="http://www.b.example/zwei/#x">zwei</cite> B <cite url="https://erfunden.example/">frei</cite>.';
+    const { nodes, footnotes } = renderWithCites(citeUrlsToIndex(text, HITS), HITS);
+    expect(textOf(nodes)).toBe("A zwei B frei.");
+    expect(footnotes).toEqual([{ num: 1, url: "https://b.example/zwei", title: "Zwei" }]);
+    expect(sups(nodes).map((n) => n.props.children.props.href)).toEqual(["https://b.example/zwei"]);
+  });
+
+  it("citeTagsToDocLinks: [0](url) aus der Trefferliste, auch mit Klammern in der Adresse", () => {
+    const pages = hit("https://en.wikipedia.org/wiki/Mercury_(planet)");
+    const text = '- <cite url="https://en.wikipedia.org/wiki/Mercury_%28planet%29">Merkur</cite> ist klein';
+    expect(citeTagsToDocLinks(text, pages)).toBe(
+      "- Merkur[0](https://en.wikipedia.org/wiki/Mercury_(planet)) ist klein"
+    );
+  });
+
+  it("citeTagsToDocLinks: unbekannte Adresse ergibt Text ohne Link", () => {
+    expect(citeTagsToDocLinks(mark("https://erfunden.example/"), HITS)).toBe("x");
+    expect(citeTagsToDocLinks(mark("javascript:alert(1)"), HITS)).toBe("x");
+    expect(citeTagsToDocLinks(mark("https://a.example/eins"), undefined)).toBe("x");
+  });
+
+  it("citeTagsToDocLinks: Marke ohne Schluss-Tag, auch vor einer zweiten Marke", () => {
+    expect(citeTagsToDocLinks('A <cite url="https://a.example/eins">eins.', HITS)).toBe(
+      "A eins.[0](https://a.example/eins)"
+    );
+    expect(
+      citeTagsToDocLinks(
+        'A <cite url="https://a.example/eins">eins <cite url="https://b.example/zwei">zwei</cite> Rest',
+        HITS
+      )
+    ).toBe("A eins[0](https://a.example/eins) zwei[0](https://b.example/zwei) Rest");
+  });
+
+  it("stripCiteTags entfernt beide url-Formen, der Text bleibt", () => {
+    expect(
+      stripCiteTags('a <cite url="https://a.example/">b</cite> (cite url="https://a.example/x_(y)">c(/cite> d')
+    ).toBe("a b c d");
+    const prose = "Das Feld (cite url fehlt) ist leer. 3 > 2.";
+    expect(stripCiteTags(prose)).toBe(prose);
+    expect(citeUrlsToIndex(prose, HITS)).toBe(prose);
+  });
+
+  it("viele nie geschlossene Öffner laufen nicht quadratisch", () => {
+    const openers = [
+      '<cite url="https://x.example/',
+      "<cite url=„https://x.example/",
+      '(cite url="https://x.example/" ',
+      '<cite url="https://x.example/" ',
+    ];
+    const text = Array.from({ length: 1500 }, (_, i) => openers[i % openers.length].padEnd(40, "y")).join("");
+    const start = performance.now();
+    citeUrlsToIndex(text, HITS);
+    citeTagsToDocLinks(text, HITS);
+    stripCiteTags(text);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

@@ -29,6 +29,9 @@ import java.util.ArrayList;
  * JS-Brücke zur Android-Spracherkennung (SpeechBridge), die
  * Mikrofon-Laufzeitberechtigung und – als Rückfall ohne APK-Update – die
  * Mikrofon-Freigabe für die Web Speech API der WebView (onPermissionRequest).
+ *
+ * DECISIONS #143: übergibt die Zugangsdaten aus der alten App (ImportActivity)
+ * einmalig an die Seite.
  */
 public class MainActivity extends Activity {
 
@@ -50,6 +53,12 @@ public class MainActivity extends Activity {
     private boolean micRequestRunning;
     private boolean started;
     private boolean destroyed;
+    // Umzug: höchstens eine Übergabe an die Seite gleichzeitig (sonst doppelt);
+    // ein Auslöser währenddessen wird danach nachgeholt. importGen zählt die
+    // Seiten, damit der Rückruf einer alten Seite den Stand nicht verändert.
+    private boolean importRunning;
+    private boolean importAgain;
+    private int importGen;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,6 +113,11 @@ public class MainActivity extends Activity {
                 super.onPageStarted(view, url, favicon);
                 // Neue Hauptseite: eine Sitzung der alten Seite beenden.
                 speech.onPageStarted();
+                // Ein ausbleibender Rückruf der alten Seite darf den Umzug
+                // nicht dauerhaft sperren.
+                importGen++;
+                importRunning = false;
+                importAgain = false;
             }
         });
 
@@ -150,6 +164,15 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         started = true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Laufende App: Nach ImportActivity folgt immer onResume (bei
+        // bestehender Instanz nach onNewIntent). Beim Kaltstart hat die Seite
+        // noch keine Empfangsfunktion; dann holt requestImport() ab.
+        deliverImport();
     }
 
     @Override
@@ -200,6 +223,43 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    /* ---------------- Umzug aus der alten App (nur Main-Thread) ---------------- */
+
+    /**
+     * Gibt eine wartende Nutzlast an window.__notizbuchAndroidImport der
+     * App-Seite. Sie wird erst entfernt, wenn die Seite die Funktion hatte;
+     * sonst bleibt sie bis zum nächsten Auslöser liegen.
+     */
+    void deliverImport() {
+        if (destroyed) return;
+        if (importRunning) {
+            importAgain = true;
+            return;
+        }
+        final String payload = ImportActivity.PENDING.get();
+        if (payload == null || !speech.isAppPage()) return;
+        importRunning = true;
+        importAgain = false;
+        final int gen = importGen;
+        // payload ist auf [A-Za-z0-9_-] geprüft und darf deshalb ins Skript.
+        // Die Origin wird zusätzlich im Dokument geprüft (getUrl() kann schon
+        // die nächste Seite nennen).
+        String script = "(function(p){var h=window.__notizbuchAndroidImport;"
+                + "if(location.origin!=='https://" + APP_HOST + "'||typeof h!=='function')return false;"
+                + "try{h(p);}catch(e){}return true;})('" + payload + "');";
+        try {
+            web.evaluateJavascript(script, result -> {
+                if ("true".equals(result)) ImportActivity.PENDING.compareAndSet(payload, null);
+                if (gen != importGen) return;
+                importRunning = false;
+                if (importAgain) deliverImport();
+            });
+        } catch (RuntimeException e) {
+            importRunning = false;
+            speech.log("Umzug: " + e.getClass().getSimpleName());
+        }
     }
 
     /* ---------------- Mikrofon (nur Main-Thread) ---------------- */

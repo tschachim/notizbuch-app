@@ -4,32 +4,47 @@ Sammelstelle für 🔵-Findings aus E2E-/Review-Läufen und bewusst
 vertagte Punkte aus DECISIONS.md. Erledigte Einträge werden mit
 Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
+## Aus der v7.62-Runde (Modelle und App-Umzug, DECISIONS #142/#143)
+
+- [ ] **Ausrollen „Notizbuch 2“ (ersetzt die Reihenfolge aus #140).** (1)
+      Signierschlüssel einmalig anlegen, die zwei Secrets setzen
+      (`android/README.md`), `EXPECTED_CERT_SHA256` in
+      `.github/workflows/android.yml` eintragen (noch Platzhalter). (2) Vor dem
+      Merge müssen auf dem Branch die Jobs `check` und `umzug` grün sein, der
+      Probebuild in `check` mit echten Secrets und echtem Fingerabdruck:
+      erster echter Lauf von Java und Workflow. (3) VOR dem Merge Job `umzug`
+      und `android/tools/umzug-cdp.mjs` entfernen. (4) Nach dem Merge zuerst
+      das Release `android-apk` prüfen (Paketname endet auf `notizbuch2`),
+      erst dann den Nutzer um den Umzug bitten: Testfall I1.
+- [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach dem Umzug auf ein
+      ANDERES Repo (ebenso Abmelden, Neuladen, anderes Repo verbinden) erkennt
+      der erste `connect` den Wechsel nicht; lokale Post-its des alten Repos
+      können ins neue geschrieben werden. Möglicher Fix: Marke vor dem
+      Neuladen, die `connect` als Repo-Wechsel auswertet. DECISIONS #143,
+      Restrisiko (8).
+- [ ] **Live-Prüfung der vier Modelle (C1b, C3).** Bisher nur API-Doku und
+      Simulator. DECISIONS #142.
+- [ ] **Modelle: bekannte Grenzen, nur bei Nutzerbefund angehen.** Kurze
+      Zwischenbemerkung vor einer Suche bleibt sichtbar; ohne Tool-Aufruf
+      kennt das Nachfassen die eigene Recherche nicht; eine trotz Verbot vor
+      den Tool-Aufruf geschriebene Antwort kann verloren gehen;
+      `update_notebook` neben offener Suche nur per Prompt verhindert; keine
+      Container-ID bei Fortsetzungen (ungeprüft); Standard-`effort` jetzt
+      `medium`; `MAX_TOKENS` 16000 auch für Haiku 5.5. `src/lib/anthropic.js`,
+      DECISIONS #142.
+- [ ] **App-Umzug nach dem Umstieg zurückbauen? (Nutzer fragen).** Hat der
+      Nutzer „Notizbuch 2“, werden Hinweis und Link-Bau nicht mehr gebraucht.
+      `src/components/AppUmzug.jsx`, `src/lib/appUmzug.js`, `ImportActivity`,
+      DECISIONS #143.
+
 ## Aus der v7.60-Runde (APK 2.0, 2026-10-17)
 
 Stand: Web-Seite und Android-Dateien liegen im Arbeitsbaum, die APK ist noch
 nicht gebaut oder veröffentlicht. DECISIONS #140 enthält Begründung und
 Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
+Die APK 2.0 erscheint erst als „Notizbuch 2“ (v7.62, DECISIONS #143, siehe
+oben).
 
-- [ ] **Ausrollen der APK 2.0 (Reihenfolge, DECISIONS #140).** (1) Nutzer:
-      `pwsh -ExecutionPolicy Bypass -File android\tools\signierschluessel-erzeugen.ps1`
-      ausführen, Passwort im Passwortmanager ablegen, Ordner
-      `Dokumente\Notizbuch-Signatur` zusätzlich sichern, Fingerabdruck
-      weitergeben; `gh secret list --repo tschachim/notizbuch-app` muss die
-      zwei Namen `NOTIZBUCH_KEYSTORE_BASE64` und
-      `NOTIZBUCH_KEYSTORE_PASSWORD` zeigen (der Alias steht als Konstante im
-      Workflow, kein Secret; ein früher angelegtes `NOTIZBUCH_KEY_ALIAS`
-      wird nicht gebraucht und kann per `gh secret delete` weg). (2)
-      `EXPECTED_CERT_SHA256` in
-      `.github/workflows/android.yml` eintragen (steht auf einem Platzhalter,
-      der absichtlich an der Formatprüfung scheitert). (3) Web v7.60
-      deployen, Tester (I0). (4) Android auf Branch `android-v2`: Der Job
-      `check` ist der ERSTE echte Compiler- und Lint-Lauf (kein JDK, kein
-      Android-SDK lokal), bis er grün ist iterieren; das Log des Jobs `smoke`
-      lesen (KVM auf Standard-Runnern und ein Sprachdienst im Emulator-Image
-      sind unbelegt; ein grüner Workflow allein sagt nichts). (5)
-      Fast-forward nach `main`, `gh release view android-apk` prüfen (neues
-      Datum, Fingerabdruck in den Notes, Asset). (6) Nutzer: Umstieg nach
-      `android/README.md`.
 - [ ] **Geräte-Test der APK 2.0 durch den Nutzer (I1–I14).** Erst am Gerät
       zeigt sich, ob Dienstwahl (Google-Dienst wie Chrome), `UNSTABLE_TEXT`,
       Satzzeichen (Android 13+), Signalton und Sprechpause (~1 s) wie erwartet
@@ -62,29 +77,6 @@ Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
       "…"; else gh release create … --target "$GITHUB_SHA" …; fi`.
       Abwägung: Der Tag `android-apk` bliebe dann auf dem Commit des
       Erst-Releases; soll er mitwandern, den Ist-Zustand lassen.
-- [ ] **Schlüsselskript (🔵): Secrets über stdin statt als Argument.**
-      `android/tools/signierschluessel-erzeugen.ps1` (ca. Z. 88-90, `gh secret
-      set … --body $Pw`): Base64-Keystore und Passwort stehen für die Laufzeit
-      von `gh` in der Prozessliste (Task-Manager, `Get-CimInstance
-      Win32_Process`); nur lokal beim Nutzer und kurz, aber vermeidbar. Gewählt
-      wurde `--body` wegen „kein angehängter Zeilenumbruch“. Vorschlag: `$Pw |
-      & gh secret set NOTIZBUCH_KEYSTORE_PASSWORD --repo $Repo` (`gh` entfernt
-      abschließende Zeilenumbrüche selbst), in `Invoke-Native` ein optionaler
-      `-Stdin`-Parameter. Vorher einmal mit `gh secret set TEST --repo
-      <qa-repo>` und `gh api` prüfen, dass kein Zeilenumbruch anhängt; sonst
-      Ist-Zustand lassen.
-- [ ] **Versionsstring steht in `src/App.jsx` zweimal (🔵).** Kopfzeile
-      (`font-mono text-xs text-slate-400`) und `appVersion="v7.60"` am
-      `SettingsDialog` (die Diagnose braucht ihn); beim Bump müssen BEIDE
-      Literale geändert werden, sonst wird der Versions-Test in
-      `tests/androidSpeech.test.js` (ca. Z. 749-758) rot und die Diagnose
-      nennt eine falsche Version. Der Test koppelt außerdem an die
-      Header-Klassen und scheitert bei geändertem Header-Styling mit
-      „Versionsstring in der Kopfzeile nicht gefunden“. Sauberer: `const
-      APP_VERSION = "v7.60";` auf Modulebene, Kopfzeile `{APP_VERSION}` und
-      `appVersion={APP_VERSION}`, den Test auf `/const APP_VERSION =
-      "(v\d+\.\d+(?:\.\d+)?)"/` umstellen und prüfen, dass kein weiteres
-      Versions-Literal im Header-JSX steht. DECISIONS #140, Restrisiko (11).
 - [ ] **Test (🔵): Interaktion im Einstellungs-Abschnitt „Spracheingabe
       (Android-App)“ nur statisch gerendert.** `tests/androidSpeech.test.js`
       rendert den Abschnitt nur serverseitig (sichtbar nur mit Brücke,
@@ -193,14 +185,6 @@ Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
       `appendDictation(eff, to)` bereits `eff + to`, also dasselbe wie die
       Variante mit abgeschnittenem Trenner `" "`. Kommentar entsprechend
       ersetzen (DECISIONS #139 enthält die Begründung bereits).
-- [ ] **Tests (🔵 Review): toter Rest im Post-it-Test.** In
-      `tests/quickNotesAutocorrect.test.jsx` (Test „beforeinput-Rücknahme
-      meldet an den Handler des LETZTEN Renders …“, ca. Z. 420) ist
-      `calls = [];` tot: `SwapHarness` schreibt nie in `calls`, der Test
-      prüft `spyA`/`spyB`. Harmlos, suggeriert aber eine Abhängigkeit.
-      Streichen oder den manuellen Mount in einen Helfer `mountSwap(notes,
-      spyA, spyB)` neben `mount()` ziehen (macht auch den Aufräumpfad über
-      `root`/`container` auf einen Blick erkennbar).
 - [ ] **Hygiene (🔵 Review): Zeilenenden und Mutanten-Reset.** Mit
       `core.autocrlf=true` ist der Index überall LF, der Arbeitsbaum aber
       uneinheitlich (im Review gemessen: 5 von 94 Dateien unter `src/` und
@@ -423,6 +407,15 @@ produktbezogenen Beobachtungen; Umgebungs-Eigenheiten des QA-Chrome
 
 ## Erledigt
 
+- [x] **Ausrollen der APK 2.0 mit Schlüsselskript und Neuinstallation** →
+      v7.62, DECISIONS #143: ersetzt durch „Notizbuch 2“ mit eigener Kennung
+      und Umzug; offene Schritte siehe „Aus der v7.62-Runde“.
+- [x] **Schlüsselskript (🔵): Secrets über stdin statt als Argument** → v7.62,
+      DECISIONS #143: Skript gelöscht. Die Befehle in `android/README.md`
+      nutzen weiter `--body` (Restrisiko dort in #143 genannt).
+- [x] **Versionsstring steht in `src/App.jsx` zweimal** → v7.62, DECISIONS
+      #142: eine Konstante `APP_VERSION`.
+- [x] **Toter Rest im Post-it-Test** → v7.62, DECISIONS #142.
 - [x] **Wirkungslose Zusicherung im Diagnose-Test (`tests/androidSpeech.test.js`)** → v7.60-Nachbesserung: durch vier echte Zusicherungen ersetzt (u. a. `getItem` wird nie aufgerufen).
 - [x] **🟡 Review-Entscheidung: `fin`-Flag in der Einzel-Sitzung** (Orchestrator,
       2026-10-17) → v7.60, DECISIONS #140, Restrisiko (4): das undokumentierte

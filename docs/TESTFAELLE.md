@@ -162,6 +162,10 @@ Ohne Verbindung zeigt der Header weiterhin den schmaleren „Notizbuch“-Span
 statt des Menüs – die Probe liefe dort ins Leere (kein Regressionssignal);
 in diesem Fall als ÜBERSPRUNGEN vermerken, statt sie unverbunden
 auszuführen.
+Außerdem (v7.62, DECISIONS #142): Mit dem Modell „Sonnet 5.6 · Standard“
+zeigt die geschlossene Modell-Auswahl im Header bei 360 px „Sonnet 5.6“
+vollständig (Screenshot/`zoom`; der Zusatz „· Standard“ darf abgeschnitten
+sein).
 
 **A4 [VERBUNDEN] Link-Provider verwalten.** Einstellungen-Dialog öffnen.
 Erwartet: Abschnitt „Link-Provider“ unterhalb des Modell-Dropdowns, mit
@@ -303,44 +307,46 @@ Modell dabei einen neuen Abschnitt/ein neues Kapitel an, darf zusätzlich
 eine ℹ️-Pille „Abschnitt … neu angelegt“ (blau/sky) erscheinen – das ist
 KEIN Finding, siehe C26.
 
-**C1b [VERBUNDEN][API] Chat-Turn mit Fable 5.1 und mit Opus 5.5 (v7.57,
-Modell-Generationswechsel).** VORHER den aktuell eingestellten Modellwert
-notieren (für den Rückstell-Schritt am Ende). Im QA-Notizbuch je EINMAL das
-Modell-Dropdown auf „Fable 5.1 · maximale Tiefe“ stellen und eintragen:
-„Notiere: QA-Testeintrag Fable am 2026-01-01“ (1–3 API-Aufrufe – ein zweiter,
-interner Nachfass-Aufruf ist bei diesen beiden Modellen normal, ein dritter
-(Neustart nach einem gescheiterten Nachfassen) ebenfalls, siehe DECISIONS
-#117, KEIN Finding), danach auf „Opus 5.5“ umstellen und
-eintragen: „Notiere: QA-Testeintrag Opus am 2026-01-01“ (ebenfalls
-1–3 API-Aufrufe). Erwartet: BEIDE Turns verlaufen wie C1 (Bestätigungsantwort,
-Commit-Zeile, Eintrag erscheint im Dokument) – KEIN Fehler-Banner, KEINE
-Fehlermeldung im Chat. Am Ende das Dropdown wieder auf den VORHER notierten
-Wert zurückstellen (NICHT pauschal auf „Sonnet 5 · Standard“ – im
-Konservativ-Modus könnte dort bewusst ein anderes Modell eingestellt gewesen
-sein). Hintergrund: diese beiden Modelle akzeptieren laut Anthropic-API kein
-erzwungenes `tool_choice` mehr (siehe DECISIONS #117) – ein 🔴-Finding hier
-deutet auf einen Fehler in der neuen Nachfass-Logik hin. 🔴 bei einer
-Fehlermeldung im Chat oder einem Fehler in der Browser-Konsole; 🟡 wenn ein
-Turn ungewöhnlich lange braucht oder eine unerwartete ⚠️/ℹ️-Pille erscheint,
-der Eintrag aber trotzdem korrekt gespeichert wird. Zusätzlich Browser-
-Konsole prüfen: erscheint dort „[fallback] Serverseitige Fallbacks
-abgelehnt“ oder „[cache] Diagnostics-Beta abgelehnt“, das live NICHT als
-Fehler werten, sondern als 🟡 melden (eine Beta wurde vom Server abgelehnt,
-die Graceful-Degradation hat gegriffen – der Turn sollte trotzdem
-erfolgreich abschließen, siehe DECISIONS #117). Eine Info-Zeile
-„[fallback] Serverseitiger Fallback aktiv — geantwortet hat <Modell>“ ist
-dagegen KEIN Fehler und KEIN Finding: ein Sicherheitsfilter hat abgelehnt,
-und ein Ersatzmodell hat erfolgreich geantwortet – nur als Hinweis melden.
+**C1b [VERBUNDEN][API] Chat-Turn mit Fable 5.2, Opus 5.6 und Haiku 5.5
+(v7.62, DECISIONS #142).** VORHER den eingestellten Modellwert notieren. Im
+QA-Notizbuch nacheinander im Modell-Dropdown „Fable 5.2 · maximale Tiefe“,
+„Opus 5.6“ und „Haiku 5.5 · schnell“ wählen und je einmal eintragen:
+„Notiere: QA-Testeintrag Fable am 2026-01-01“ (bzw. „Opus“, „Haiku“). Je
+Turn 1–3 API-Aufrufe; ein Nachfass-Aufruf und ein Neustart danach sind normal,
+KEIN Finding. Erwartet: jeder Turn verläuft wie C1 (Bestätigung, Commit-Zeile,
+Eintrag im Dokument), kein Fehler im Chat oder in der Browser-Konsole. Am Ende
+den VORHER notierten Wert wieder einstellen. 🔴 bei einer Fehlermeldung; 🟡
+bei „(Hinweis: Es wurde nichts ins Notizbuch eingetragen.)“, bei
+ungewöhnlich langer Dauer oder unerwarteter ⚠️/ℹ️-Pille. Ausnahme: Meldet
+Opus 5.6 oder Fable 5.2 einen englischen Fehlertext zur Datenaufbewahrung
+(„data retention“), ist das eine Einstellung im Anthropic-Konto (30 Tage
+nötig), als Hinweis an den Nutzer melden, nicht als App-Fehler.
+Konsolenmeldungen „[fallback] Serverseitige Fallbacks abgelehnt“ oder
+„[cache] Diagnostics-Beta abgelehnt“ als 🟡 melden (der Turn soll trotzdem
+gelingen); „[fallback] Serverseitiger Fallback aktiv — geantwortet hat
+<Modell>“ ist nur ein Hinweis.
 
 **C2 [VERBUNDEN][API] Frage ohne Speicherung.** „Was steht in diesem
 Notizbuch?“ Erwartet: Antwort fasst Inhalt zusammen, KEIN neuer Commit,
 Dokument unverändert.
 
-**C3 [VERBUNDEN][API] Recherche mit Quellen.** „Wie hoch ist der
-Eiffelturm? Recherchiere und trage es hier ein.“ Erwartet: Antwort mit
-kleinen hochgestellten Fußnoten-Zahlen an den Aussagen (oder mindestens
-Quellenliste unter der Antwort); im Dokument ein Eintrag mit
-klickbarer Fußnoten-Zahl, die auf eine http(s)-Quelle verlinkt.
+**C3 [VERBUNDEN][API] Recherche mit Quellen (v7.62, DECISIONS #142).** Im
+QA-Notizbuch, VORHER den Modellwert notieren. Beim ersten Lauf nach v7.62 mit
+jedem der vier Modelle, danach genügt „Sonnet 5.6 · Standard“. Je Modell:
+(a) reine Frage: „Wie hoch ist der Eiffelturm? Recherchiere, nichts
+eintragen.“ Erwartet: die Chat-Antwort nennt die Höhe und die weiteren Fakten
+selbst (nicht nur „Recherchiert“, „siehe oben“ oder eine Ankündigung), mit
+hochgestellten Fußnoten-Zahlen an den Aussagen; Stichprobe: eine Fußnote
+führt zu einer Seite, die zum Thema passt; kein neuer Commit.
+(b) Speichern: „Wie hoch ist der Berliner Fernsehturm? Recherchiere und trage
+es hier ein.“ Erwartet: die Antwort bestätigt den Eintrag UND nennt die
+Ergebnisse in Kurzform mit Fußnoten; im Dokument steht ein Eintrag mit
+klickbarer Fußnoten-Zahl auf eine http(s)-Quelle.
+🔴, wenn die Antwort oder der Eintrag fehlt, eine Fußnote auf eine fremde
+Quelle zeigt oder „<cite“ bzw. „(cite“ sichtbar ist; 🟡 bei „(Hinweis: Es
+wurde nichts ins Notizbuch eingetragen.)“ in (b) oder wenn die Fußnoten ganz
+fehlen. Eine kurze Bemerkung vor der Suche („Ich suche …“) ist eine bekannte
+Grenze (höchstens 🔵). Am Ende das Modell zurückstellen.
 
 **C4 [OFFEN] Chat-Verlauf.** Nach C1–C3: JEDE Chat-Nachricht (Nutzer und
 Assistent) zeigt einen dezenten Zeitstempel (klein, grau) unter der
@@ -2751,17 +2757,13 @@ im Dokumentkopf. Erwartet: kein Fehler; Download liefert eine .md-Datei.
 ## H. Robustheit
 
 **H1 [OFFEN] Modellwahl.** Modell-Dropdown umschalten – Kopfzeile UND im
-Einstellungs-Dialog (beide zeigen dieselbe Liste; NICHT nur die
-Kopfzeile testen). Erwartet: die
-Auswahl zeigt GENAU vier Einträge in dieser Reihenfolge: „Sonnet 5 ·
-Standard“, „Fable 5.1 · maximale Tiefe“, „Opus 5.5“, „Haiku 4.5 · schnell“
-(v7.57, Modell-Generationswechsel, DECISIONS #117 – „Fable 5“/„Opus 4.8“
-sind nicht mehr in der Liste). Auswahl bleibt nach Reload erhalten
-(verbunden) bzw. mindestens ohne Fehler (offen). Hinweis: Die automatische
-Migration einer in `state.json` gespeicherten alten Modell-ID (z. B.
-„claude-fable-5“ → „Fable 5.1“) ist ein Unit-Test-Thema
-(`normalizeModelId`, `tests/anthropic.test.js`) und hier NICHT gesondert
-E2E-testbar, ohne `state.json` manuell zu manipulieren.
+Einstellungs-Dialog (NICHT nur die Kopfzeile testen). Erwartet: beide zeigen
+eine einfache Liste (ohne Gruppen-Überschriften) mit GENAU vier Einträgen in
+dieser Reihenfolge: „Sonnet 5.6 · Standard“, „Fable 5.2 · maximale Tiefe“,
+„Opus 5.6“, „Haiku 5.5 · schnell“ (v7.62, DECISIONS #142). Auswahl bleibt
+nach Reload erhalten (verbunden) bzw. mindestens ohne Fehler (offen). Die
+Abbildung gespeicherter alter Modell-IDs prüfen die Unit-Tests
+(`normalizeModelId`, `tests/anthropic.test.js`), nicht dieser Fall.
 
 **H2 [OFFEN] Keine Konsolen-Fehler.** Während des gesamten Laufs:
 Browser-Konsole am Ende auf Fehler prüfen und diese als Findings melden.
@@ -2780,15 +2782,14 @@ Der Tester-Agent bedient nur Chromium und meldet diesen Fall daher als
 ÜBERSPRUNGEN; die automatische Absicherung sind die Unit-Tests in
 `tests/github.test.js` (Block „cache:no-cache an jedem GitHub-Request“).
 
-## I. Android-App (APK 2.0, v7.60, DECISIONS #140)
+## I. Android-App („Notizbuch 2“, APK 2.0, DECISIONS #140 und #143)
 
-I0 prüft die Web-Verdrahtung der Brücke OHNE Gerät mit einer Fake-Brücke im
-Browser. I1–I14 laufen am Android-Handy des Nutzers mit der neuen APK 2.0
-(Release „android-apk“, Anleitung `android/README.md`; vorher einmalig die
-alte APK 1.0 deinstallieren) und sind [MANUELL][NUTZER]: Der Tester-Agent hat
-kein Gerät und meldet sie immer als ÜBERSPRUNGEN, nie als Fehlschlag. Bei
-Problemen fügt der Nutzer den Text aus „Diagnose anzeigen“ (I10) in den Chat
-ein.
+I0 prüft die Web-Verdrahtung der Brücke und I0b den Umzug OHNE Gerät im
+Browser. I1–I14 laufen am Android-Handy des Nutzers mit „Notizbuch 2“ (Release
+„android-apk“, Anleitung `android/README.md`; sie wird NEBEN der alten App
+installiert) und sind [MANUELL][NUTZER]: Der Tester-Agent hat kein Gerät und
+meldet sie immer als ÜBERSPRUNGEN, nie als Fehlschlag. Bei Problemen fügt der
+Nutzer den Text aus „Diagnose anzeigen“ (I10) in den Chat ein.
 
 **I0 [OFFEN] Brücken-Simulation im Browser (v7.60).** Prüft die
 App-Verdrahtung `getDictationCtor` → Brücken-Klasse → Controller, den Hinweis
@@ -2864,16 +2865,125 @@ und `__bf('end')` beenden die Sitzung still (kein Hinweis).
 schließen und neu öffnen → der Abschnitt `[data-android-speech]` ist NICHT
 vorhanden (Normalfall im Browser).
 
-**I1 [MANUELL][NUTZER] Umstieg auf die APK 2.0.** PAT und API-Key vorher
-bereitlegen, dann `android/README.md` Schritt für Schritt: alte App
-deinstallieren, `notizbuch.apk` von der Release-Seite installieren (Play-
-Protect-Hinweis bestätigen), im Einstellungs-Dialog Owner, Repo, PAT und
-API-Key eintragen, „Speichern & Verbinden“. Erwartet: Verbindung gelingt, der
-Mikro-Knopf ist sichtbar (die APK 1.0 zeigte keinen). Einstellungen →
+**I0b [OFFEN] Umzug-Simulation im Browser (v7.62, DECISIONS #143).** Spielt
+alte und neue App in einem 360 px breiten iframe derselben Seite, mit
+erfundenen Werten. Der iframe bekommt einen Ersatz für `localStorage` und
+beantwortet GitHub/Anthropic selbst mit 401: Die echte Verbindung wird weder
+gelesen noch überschrieben, es geht nichts hinaus. Auf der live deployten App
+ausführen:
+```js
+window.__SET = { owner: 'qa-umzug', repo: 'qa-umzug-data', pat: 'TEST-PAT-123', apiKey: 'TEST-KEY-123',
+  linkProviders: [{ id: 'qa-prov', type: 'custom', name: 'Prüf-Anbieter', prefix: 'https://qa.example.com/', icon: '', pat: '', email: '' }] };
+window.__nutzlast = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ v: 1, settings: s }))))
+  .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+window.__warte = async (fn) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30000) {
+    try { if (fn()) return true; } catch (e) {}
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+  }
+  return false;
+};
+window.__frame = () => document.getElementById('umzug-frame');
+window.__d = () => window.__frame().contentDocument;
+window.__start = async ({ alt = false, settings = null, nutzlast = null } = {}) => {
+  window.__frame()?.remove();
+  window.__sp = settings ? { 'notizbuch:settings': JSON.stringify(settings) } : {};
+  window.__nl = nutzlast;
+  const vorlage = function (alt) {
+    const p = window.parent;
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+      qa: true,
+      getItem: (k) => (Object.hasOwn(p.__sp, k) ? p.__sp[k] : null),
+      setItem: (k, v) => { p.__sp[k] = String(v); },
+      removeItem: (k) => { delete p.__sp[k]; },
+      clear: () => { p.__sp = {}; },
+    } });
+    const echt = window.fetch.bind(window);
+    window.fetch = (u, o) => (String((u && u.url) || u).match('api[.](github|anthropic)[.]com')
+      ? Promise.resolve(new Response('{"message":"QA-Attrappe"}', { status: 401 }))
+      : echt(u, o));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    if (alt) {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true,
+        get: () => 'Mozilla/5.0 (Linux; Android 14; QA; wv) AppleWebKit/537.36' });
+    } else {
+      window.NotizbuchAndroid = {
+        getInfo: () => JSON.stringify({ bridge: 1, sdk: 34, mic: 'granted' }),
+        speechStart() {}, speechStop() {}, speechAbort() {},
+        requestImport: () => queueMicrotask(() => {
+          const n = p.__nl; p.__nl = null;
+          if (n) window.__notizbuchAndroidImport(n);
+        }),
+      };
+    }
+  };
+  const html = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+  const f = document.createElement('iframe');
+  f.id = 'umzug-frame';
+  f.style.cssText = 'position:fixed;top:0;left:0;width:360px;height:700px;z-index:9999;background:#fff';
+  f.srcdoc = html.replace('<head>', () => '<head><script>(' + vorlage + ')(' + alt + ')</' + 'script>');
+  document.body.appendChild(f);
+  await window.__warte(() => window.__d().querySelector('button[title="Einstellungen"]'));
+  // Muss true sein, sonst greift der Ersatzspeicher nicht: dann abbrechen.
+  return f.contentWindow.localStorage.qa === true;
+};
+```
+Jeder `await __start(…)` muss `true` liefern; bei `false` nichts anklicken, den
+iframe entfernen und den Fall als ÜBERSPRUNGEN mit Grund melden. Nach jedem
+Schritt mit `__warte` auf das erwartete Element warten.
+(a) Normaler Browser (ohne iframe): `document.querySelector(
+'[data-umzug-hinweis]')` und `'[data-umzug-dialog]'` sind `null`.
+(b) `await __start({ alt: true })` → in `__d()`: `[data-umzug-hinweis]` mit „Es
+gibt eine neue App mit Spracheingabe.“ und `a[data-umzug-apk]` „1.
+Herunterladen“ (href
+`https://github.com/tschachim/notizbuch-app/releases/download/android-apk/notizbuch.apk`,
+NICHT anklicken); KEIN `[data-umzug-senden]`.
+(c) `await __start({ alt: true, settings: __SET })` (der Einstellungs-Dialog
+mit Verbindungsfehler ist hier normal) → `[data-umzug-senden]` „2. In neue App
+übernehmen“ ist da. `.click()` → nach ca. 2,5 s (im verdeckten Tab später)
+steht im Hinweis „Es hat sich keine neue App geöffnet. Bitte zuerst Schritt 1:
+herunterladen und installieren.“. Das `outerHTML` des Hinweises enthält weder
+„TEST-PAT-123“ noch „TEST-KEY-123“ noch „notizbuch-umzug“. Die Browser-Meldung,
+dass für „notizbuch-umzug“ kein Programm registriert ist, ist erwartet (kein
+Finding, auch nicht in H2). Knopf mit `aria-label="Hinweis ausblenden"` → der
+Hinweis verschwindet.
+(d) `await __start({ nutzlast: __nutzlast(__SET) })` → `[data-umzug-dialog]`
+mit „Verbindung aus der alten App übernehmen?“ und
+„qa-umzug/qa-umzug-data“, ohne „wird ersetzt“; Fokus
+(`__d().activeElement.textContent`) ist „Abbrechen“; der Dialog enthält weder
+PAT noch Key; er passt in die Breite. „Abbrechen“ klicken → Dialog weg,
+`__sp['notizbuch:settings']` ist `undefined`.
+(e) `await __start({ settings: { ...__SET, owner: 'qa-alt', repo: 'qa-alt-data' },
+nutzlast: __nutzlast(__SET) })` → zusätzlich „Die bestehende Verbindung zu
+qa-alt/qa-alt-data wird ersetzt.“. `[data-umzug-annehmen]` „Übernehmen“
+klicken → der iframe lädt neu; danach ist
+`JSON.parse(__sp['notizbuch:settings'])` feldgleich mit `__SET` (samt
+`linkProviders`), und es erscheint kein Dialog mehr.
+(f) `await __start({ nutzlast: 'abc' })` → Dialog „Umzug aus der alten App“ mit
+„Die Daten aus der alten App waren nicht lesbar. Bitte dort noch einmal auf „In
+neue App übernehmen“ tippen.“, Knopf „Schließen“, kein
+`[data-umzug-annehmen]`. Escape (`__d().dispatchEvent(new
+(__frame().contentWindow.KeyboardEvent)('keydown', { key: 'Escape', bubbles:
+true }))`) schließt ihn.
+Danach aufräumen (Punkt 8 unten).
+
+**I1 [MANUELL][NUTZER] Umzug in „Notizbuch 2“ (v7.62, DECISIONS #143).**
+Voraussetzung: Website v7.62 und das neue Release sind veröffentlicht, die alte
+App ist verbunden. (a) Alte App öffnen (ggf. ganz schließen und neu starten):
+oben steht „Es gibt eine neue App mit Spracheingabe.“. NOCH NICHT
+installieren, „2. In neue App übernehmen“ antippen → nach wenigen Sekunden „Es
+hat sich keine neue App geöffnet. Bitte zuerst Schritt 1: herunterladen und
+installieren.“ (b) „1. Herunterladen“ antippen, `notizbuch.apk` installieren
+(Play-Protect-Hinweis bestätigen): beide Apps sind vorhanden. (c) In der alten
+App „2. In neue App übernehmen“ antippen → „Notizbuch 2“ öffnet sich mit dem
+Dialog „Verbindung aus der alten App übernehmen?“ und Owner/Repo →
+„Übernehmen“. Erwartet: die App lädt neu, Notizbücher und Link-Provider sind
+da, der Mikro-Knopf ist sichtbar, nichts musste eingetippt werden. (d) Bei
+noch laufender neuer App erneut in die alte wechseln und 2 antippen: der Dialog
+erscheint genau einmal → „Abbrechen“, die Verbindung bleibt. Einstellungen →
 „Spracheingabe (Android-App)“ → „Diagnose anzeigen“ nennt
-`"appVersionName":"2.0"`, `"bridge":1` und `"mic":"not-granted"` (vor dem
-ersten Antippen). Das ist die EINZIGE Neuinstallation; danach reichen Updates
-über die bestehende App (I14).
+`"appVersionName":"2.0"` und `"bridge":1`, aber keine Zugangsdaten.
 
 **I2 [MANUELL][NUTZER] Erstes Antippen: Dialog und Live-Text (Hauptfall).**
 Mikro-Knopf antippen → Android-Dialog „Mikrofon“ erscheint → „Bei Nutzung der
@@ -2988,3 +3098,8 @@ prüfen).
    den QA-Text aus dem Chat-Eingabefeld löschen und den Einstellungs-Dialog
    schließen. Zur Kontrolle den Einstellungs-Dialog neu öffnen: der Abschnitt
    „Spracheingabe (Android-App)“ darf NICHT mehr erscheinen.
+8. Wurde I0b ausgeführt: `__frame()?.remove();` und `delete window.__SET,
+   delete window.__nutzlast, delete window.__warte, delete window.__frame,
+   delete window.__d, delete window.__start, delete window.__sp,
+   delete window.__nl;`. Damit ist auch der Ersatz-`localStorage` weg; der
+   echte wurde nicht beschrieben.

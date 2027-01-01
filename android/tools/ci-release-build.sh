@@ -83,17 +83,25 @@ if printf '%s\n' "$badging" | grep -q '^application-debuggable'; then fail "Rele
 
 # 3) versionCode muss groesser sein als beim veroeffentlichten APK: Android
 #    installiert ein Update nur ohne Versions-Rueckschritt (und nur bei
-#    gleicher Signatur, siehe 1).
+#    gleicher Signatur, siehe 1). Gilt nur bei gleichem Paketnamen - ein
+#    anderer ist fuer Android eine andere App (DECISIONS #143).
 old="$tmp/released.apk"
 rm -f "$old"
 if dl_err="$(gh release download android-apk --repo "$GITHUB_REPOSITORY" --pattern notizbuch.apk --output "$old" 2>&1)"; then
-  oldvc="$("$bt/aapt2" dump badging "$old" | badging_field versionCode)"
+  oldbadging="$("$bt/aapt2" dump badging "$old")" || fail "aapt2 dump badging fuer das veroeffentlichte APK fehlgeschlagen."
+  oldpkg="$(printf '%s\n' "$oldbadging" | badging_field name)"
+  oldvc="$(printf '%s\n' "$oldbadging" | badging_field versionCode)"
   oldcert="$("$bt/apksigner" verify --print-certs "$old" 2>/dev/null | cert_sha256 || true)"
-  echo "Veroeffentlicht: versionCode ${oldvc:-?}, Zertifikat ${oldcert:-?}"
-  [[ "$oldvc" =~ ^[0-9]+$ ]] || fail "versionCode des veroeffentlichten APK nicht lesbar."
-  [ "$vc" -gt "$oldvc" ] || fail "versionCode $vc ist nicht groesser als der veroeffentlichte ($oldvc) - in android/app/build.gradle erhoehen."
-  if [ "$oldcert" != "$EXPECTED_CERT_SHA256" ]; then
-    echo "::warning::Das veroeffentlichte APK hat eine andere Signatur (Umstieg): die alte App muss EINMALIG deinstalliert werden."
+  echo "Veroeffentlicht: ${oldpkg:-?}, versionCode ${oldvc:-?}, Zertifikat ${oldcert:-?}"
+  [ -n "$oldpkg" ] || fail "Paketname des veroeffentlichten APK nicht lesbar."
+  if [ "$oldpkg" != "$pkg" ]; then
+    echo "::notice::Das veroeffentlichte APK ist ein anderes Paket ($oldpkg) - versionCode-Vergleich entfaellt."
+  else
+    [[ "$oldvc" =~ ^[0-9]+$ ]] || fail "versionCode des veroeffentlichten APK nicht lesbar."
+    [ "$vc" -gt "$oldvc" ] || fail "versionCode $vc ist nicht groesser als der veroeffentlichte ($oldvc) - in android/app/build.gradle erhoehen."
+    if [ "$oldcert" != "$EXPECTED_CERT_SHA256" ]; then
+      echo "::warning::Das veroeffentlichte APK hat eine andere Signatur: Updates lassen sich nicht darueber installieren."
+    fi
   fi
 elif printf '%s' "$dl_err" | grep -qiE 'not found|no assets match|HTTP 404'; then
   echo "::notice::Kein veroeffentlichtes APK gefunden - versionCode-Vergleich entfaellt."

@@ -914,17 +914,27 @@ describe("Einstellungs-Abschnitt 'Spracheingabe (Android-App)' (SettingsDialog, 
   });
 });
 
-// Der Versionsstring steht zweimal in App.jsx (Kopfzeile und appVersion-Prop
-// für die Diagnose). Beim Versions-Bump vergisst man leicht das zweite
-// Literal; dann stünde in der kopierten Diagnose eine falsche Version und
-// die Fern-Fehlersuche liefe auf der falschen Fährte.
+// Kopfzeile und appVersion-Prop (Diagnose) speisen sich aus EINER Konstante.
+// Ein zweites Literal an einer der Stellen würde beim nächsten Bump veralten,
+// und die Fern-Fehlersuche liefe mit falscher Version auf der falschen Fährte.
 describe("Versionsstring in App.jsx", () => {
-  it("Kopfzeile und appVersion für die Diagnose zeigen dieselbe Version", () => {
-    const src = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-    const header = src.match(/font-mono text-xs text-slate-400">(v\d+\.\d+(?:\.\d+)?)</);
-    const prop = src.match(/appVersion="(v\d+\.\d+(?:\.\d+)?)"/);
-    expect(header, "Versionsstring in der Kopfzeile nicht gefunden").not.toBeNull();
-    expect(prop, "appVersion-Prop am SettingsDialog nicht gefunden").not.toBeNull();
-    expect(prop[1]).toBe(header[1]);
+  const src = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+  // Kommentare dürfen alte Versionen als Herkunft nennen ("v7.57 Review-Fix").
+  const header = src
+    .slice(src.indexOf("<header"), src.indexOf("</header>"))
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+
+  it("APP_VERSION ist genau einmal auf Modulebene im Format vX.Y definiert", () => {
+    expect(src.match(/^const APP_VERSION = "v\d+\.\d+(?:\.\d+)?";\r?$/gm)).toHaveLength(1);
+  });
+
+  it("die Kopfzeile zeigt APP_VERSION und enthält kein eigenes Versions-Literal", () => {
+    expect(header).toMatch(/>\{APP_VERSION\}</);
+    expect(header).not.toMatch(/\bv\d+\.\d+/);
+  });
+
+  it("jeder appVersion-Prop benutzt APP_VERSION", () => {
+    expect(src.match(/\bappVersion=(\{[^}]*\}|"[^"]*"|'[^']*')/g)).toEqual(["appVersion={APP_VERSION}"]);
   });
 });

@@ -14,7 +14,10 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "io.github.tschachim.notizbuch"
+        // Eigene Kennung, anders als der namespace (DECISIONS #143): so lässt
+        // sich die App neben der alten 1.0 installieren und übernimmt deren
+        // Verbindung.
+        applicationId "io.github.tschachim.notizbuch2"
         minSdk 26
         // Bewusst 34 (nicht 35): ab 35 erzwingt Android Edge-to-Edge, die
         // WebView läge dann unter Status- und Navigationsleiste. Kein

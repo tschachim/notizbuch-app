@@ -417,7 +417,6 @@ describe("AutoKorrektur im Post-it: Zustandsweg (jsdom hat kein document.execCom
     it("beforeinput-Rücknahme meldet an den Handler des LETZTEN Renders, nicht an den des ersten (tryRevertRef im Layout-Effekt)", () => {
       const spyA = vi.fn();
       const spyB = vi.fn();
-      calls = [];
       container = document.createElement("div");
       document.body.appendChild(container);
       root = createRoot(container);

@@ -21,6 +21,12 @@
 /* (Finding N1) ist die RUNDE Öffner-Variante in OPEN_RE selbst GENAUSO */
 /* STRENG wie die spitze (index-Attribut Pflicht, kein ")"/Zeilenumbruch*/
 /* vor dem schließenden ">") - siehe OPEN_RE-Kommentar unten.           */
+/*                                                                     */
+/* url-Form (v7.62, DECISIONS #142): Modelle, die Suchtreffer per Code */
+/* filtern, kennen deren Position nicht verlässlich, wohl aber die     */
+/* Adresse. citeUrlsToIndex übersetzt ihre url-Marken an einer Stelle  */
+/* in die index-Form; das Linkziel stammt immer aus der Trefferliste.  */
+/* index-Marken bleiben lesbar (alte Chats, Modellabweichung).         */
 /* ------------------------------------------------------------------ */
 
 // Nacharbeit Runde 5 (🟡 N1, Review-Fund): OPEN_RE bestand bisher aus EINEM
@@ -62,8 +68,66 @@ const CLOSE_RE = /<\/cite>|\(\/cite>/i;
 // OPEN_RE" oben stimmte beim Schreiben NICHT - OPEN_RE selbst blieb für die
 // runde Variante lax, siehe dessen Kommentar oben. Seit Runde 5 stimmt die
 // Aussage tatsächlich, siehe DECISIONS #112.)
-const STRIP_ROUND_OPEN_RE = /\(cite\s+index="[^"]*"[^>)\n]*>/gi;
+const STRIP_ROUND_OPEN_RE = /\(cite\s+(?:index="[^"]*"[^>)\n]*|(?:index="[^"<>]*"\s+)?url="[^"<>]*"[^<>)\n]{0,300})>/gi;
 const STRIP_RE = /<\/?cite[^>]*>|\(\/cite>/gi;
+
+// Öffner mit url-Attribut: spitz mit geraden, einfachen oder typografischen
+// Anführungszeichen (der Prompt verlangt letztere im Dokumenttext, ein Modell
+// kann das auf die Marke übertragen), rund so streng wie in OPEN_RE. Der Wert
+// endet spätestens an "<"/">" und der Rest ist begrenzt, sonst liefe jeder nie
+// geschlossene Öffner bis zum Textende (quadratische Laufzeit). Ein index-
+// Attribut VOR url gehört zum Öffner: trägt eine Marke beides, gilt die url.
+const URL_OPEN_RE =
+  /<cite\s+(?:index=(?:"[^"<>]*"|'[^'<>]*')\s+)?url=(?:"([^"<>]*)"|'([^'<>]*)'|[„“]([^„“”"<>]*)[“”"])[^<>]{0,300}>|\(cite\s+(?:index="[^"<>)\n]*"\s+)?url="([^"<>]*)"[^<>)\n]{0,300}>/gi;
+
+// Vergleichsform einer Adresse; Abfrageparameter bleiben unterscheidend. Das
+// Fragment fällt VOR dem Dekodieren weg, damit ein "%23" keines vortäuscht.
+function normalizeUrl(url) {
+  const bare = url
+    .replace(/&amp;/g, "&")
+    .replace(/#.*$/, "")
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/$/, "")
+    .replace(/^[^/?]*/, (host) => host.toLowerCase())
+    .replace(/^www\./, "");
+  try {
+    return decodeURIComponent(bare);
+  } catch {
+    return bare;
+  }
+}
+
+// url-Marken in die index-Form übersetzen (1-basierte Position in "sources").
+// Unbekannte Adressen fallen weg; bleibt keine, entsteht index="" - der Text
+// bleibt, eine Fußnote gibt es nicht. Ein Link aus dem Modelltext ist damit
+// ausgeschlossen.
+export function citeUrlsToIndex(s, sources) {
+  if (typeof s !== "string") return s;
+  const urls = (sources || []).map((src) => String(src?.url || ""));
+  let normalized = null;
+  const position = (url) => {
+    const exact = urls.indexOf(url);
+    if (exact >= 0) return exact;
+    const wanted = normalizeUrl(url);
+    if (!wanted) return -1;
+    normalized ??= urls.map(normalizeUrl);
+    return normalized.indexOf(wanted);
+  };
+  return s.replace(URL_OPEN_RE, (opener, double, single, typographic, round) => {
+    const value = double ?? single ?? typographic ?? round;
+    const found = new Set();
+    // Erst der ganze Wert (eine Adresse kann selbst ",http" enthalten), dann
+    // trennen: ein Komma trennt nur vor einem neuen Schema.
+    const whole = urls.indexOf(value);
+    if (value && whole >= 0) found.add(whole + 1);
+    for (const part of whole >= 0 ? [] : value.split(/\s+|[,;](?=https?:\/\/)/i)) {
+      const url = part.replace(/[,;]+$/, "");
+      const i = url ? position(url) : -1;
+      if (i >= 0) found.add(i + 1);
+    }
+    return '<cite index="' + [...found].join(",") + '">';
+  });
+}
 
 // Nacharbeit Runde 4 (🔵 Finding E): Grenze eines cite-Inhalts in "rest" (dem
 // Text NACH einem Öffner-Tag) - entweder das eigene "</cite>" oder, falls
@@ -170,7 +234,7 @@ export function stripCiteTags(s) {
 export function citeTagsToDocLinks(s, sources) {
   if (typeof s !== "string") return s;
   let out = "";
-  let rest = s;
+  let rest = citeUrlsToIndex(s, sources);
   while (rest.length) {
     const open = OPEN_RE.exec(rest);
     if (!open) { out += stripCiteTags(rest); break; }

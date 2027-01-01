@@ -7,7 +7,9 @@
 //   node android/tools/smoke-cdp.mjs <pfad/zum/app-debug.apk>
 import { execFileSync } from "node:child_process";
 
-const APP = "io.github.tschachim.notizbuch";
+const APP = "io.github.tschachim.notizbuch2";
+// applicationId und Java-Paket weichen ab: Klassenname immer ausschreiben.
+const ACTIVITY = `${APP}/io.github.tschachim.notizbuch.MainActivity`;
 const APP_URL = "https://tschachim.github.io/notizbuch-app/";
 const apk = process.argv[2];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,7 +131,7 @@ async function main() {
   if (!apk) throw new Error("APK-Pfad fehlt");
   adb("install", "-r", apk);
   adb("shell", "pm", "grant", APP, "android.permission.RECORD_AUDIO");
-  adb("shell", "am", "start", "-W", "-n", `${APP}/.MainActivity`);
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY);
 
   const pid = await waitFor(() => adb("shell", "pidof", APP), 60000);
   if (!pid) throw new Error("App-Prozess nicht gefunden");
@@ -210,7 +212,7 @@ async function main() {
   await sleep(2000);
   adb("shell", "input", "keyevent", "KEYCODE_HOME");
   await sleep(3000);
-  adb("shell", "am", "start", "-n", `${APP}/.MainActivity`);
+  adb("shell", "am", "start", "-n", ACTIVITY);
   await sleep(3000);
   const s6 = await cdp.evaluate(`(() => {
     ${INSTALL}

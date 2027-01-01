@@ -6,7 +6,7 @@ coverage
 docs/reviews/
 tools/*.log*
 # Android: Signierschluessel nie ins Repo (DECISIONS #140). Der Schluessel liegt
-# ausserhalb des Repos (Dokumente\Notizbuch-Signatur) bzw. als GitHub-Secret.
+# ausserhalb des Repos (source\repos\Notebook\Notizbuch-Signatur) bzw. als GitHub-Secret.
 *.p12
 *.jks
 *.keystore

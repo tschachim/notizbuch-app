@@ -9,39 +9,26 @@ im Chat benutzen.
 Download (fester Link):
 https://github.com/tschachim/notizbuch-app/releases/download/android-apk/notizbuch.apk
 
-## Einmaliger Umstieg von Version 1.0 auf 2.0
+## Umstieg von Version 1.0 auf „Notizbuch 2“
 
-Version 1.0 war mit einem wechselnden Test-Schlüssel signiert; ab 2.0 gibt es
-einen festen Schlüssel. Android lässt deshalb **genau einmal** kein Update zu:
-die alte App muss vorher runter. Dabei löscht Android die App-Daten
-(Verbindung, PAT, API-Key, lokale Einstellungen). Ab 2.0 ist das vorbei.
+Version 2.0 hat eine eigene Kennung und heißt „Notizbuch 2“ (DECISIONS #143).
+Sie wird **neben** der alten App installiert und übernimmt deren Verbindung
+(Owner, Repo, PAT, API-Key, Link-Provider). Nichts muss neu eingetippt werden.
 
-1. **Vorher bereitlegen:** GitHub-Owner (tschachim), Daten-Repo-Name,
-   GitHub-PAT und Anthropic-API-Key – z. B. im Passwortmanager. Ist der PAT
-   nirgends gespeichert: auf GitHub einen neuen anlegen (gleiche Rechte wie
-   der alte, alter PAT kann danach widerrufen werden).
-2. Die Release-Seite öffnen:
-   https://github.com/tschachim/notizbuch-app/releases/tag/android-apk –
-   der Release-Text nennt den festen Signierschlüssel (Zertifikat SHA-256).
-   Daran erkennst du Version 2.0; das alte 1.0-Release hatte diesen Hinweis
-   nicht.
-3. Alte App deinstallieren (lange auf das Symbol tippen → App-Info →
-   Deinstallieren).
-4. `notizbuch.apk` von der Release-Seite (oder über den Link oben)
-   herunterladen und öffnen; ggf. „Installation aus dieser Quelle erlauben“
-   bestätigen. Hinweise von Play Protect („unbekannte App“) mit „Trotzdem
-   installieren“ bestätigen.
-5. App öffnen, im Einstellungsdialog Owner, Repo, PAT und API-Key eintragen,
-   „Speichern & Verbinden“.
-6. Mikrofon-Knopf im Chat antippen → Android fragt nach dem Mikrofon →
+1. Die alte App öffnen. Oben steht „Es gibt eine neue App mit
+   Spracheingabe.“
+2. „1. Herunterladen“ antippen, `notizbuch.apk` öffnen und installieren; ggf.
+   „Installation aus dieser Quelle erlauben“ bestätigen. Hinweise von Play
+   Protect („unbekannte App“) mit „Trotzdem installieren“ bestätigen.
+3. Zurück in der alten App „2. In neue App übernehmen“ antippen.
+4. In der neuen App „Übernehmen“ antippen.
+5. Mikrofon-Knopf im Chat antippen → Android fragt nach dem Mikrofon →
    **„Bei Nutzung der App zulassen“**. Sprechen; der Text erscheint im Feld.
-7. Kontrolle: Einstellungen → „Spracheingabe (Android-App)“ → „Diagnose
-   anzeigen“ nennt die App-Version 2.0.
 
-## Updates ab Version 2.0
+## Spätere Updates
 
-Neues APK über denselben Link herunterladen und öffnen → „Aktualisieren“.
-Nichts deinstallieren – Verbindung, PAT und API-Key bleiben erhalten.
+Neues APK über denselben Link herunterladen und einfach darüber installieren
+(„Aktualisieren“). Verbindung, PAT und API-Key bleiben erhalten.
 
 ## Spracheingabe in der App
 
@@ -60,30 +47,25 @@ Nichts deinstallieren – Verbindung, PAT und API-Key bleiben erhalten.
 
 ## Für den Betreiber: Signierschlüssel
 
-- Erzeugen (einmalig, im eigenen PowerShell-Fenster im Repo-Ordner):
-  `pwsh -ExecutionPolicy Bypass -File android\tools\signierschluessel-erzeugen.ps1`
-  Legt `Dokumente\Notizbuch-Signatur\` an (Schlüssel, Zertifikat,
-  LIESMICH.txt), legt das Zufallspasswort in die Zwischenablage (sofort in
-  den Passwortmanager; ist die Zwischenablage nicht beschreibbar, bricht das
-  Skript ab, ohne einen Schlüssel zu hinterlassen – dann einfach erneut
-  ausführen, ggf. mit pwsh 7) und setzt die zwei Repo-Secrets
-  `NOTIZBUCH_KEYSTORE_BASE64` und `NOTIZBUCH_KEYSTORE_PASSWORD`. Der
-  Schlüssel-Alias `notizbuch` ist kein Geheimnis und steht deshalb als
-  Konstante `NOTIZBUCH_KEY_ALIAS` im Workflow (als Secret maskierte GitHub
-  jedes „notizbuch“ im Log); ein früher angelegtes Secret dieses Namens
-  wird nicht gebraucht und lässt sich mit
-  `gh secret delete NOTIZBUCH_KEY_ALIAS --repo tschachim/notizbuch-app`
-  löschen. Am Ende steht der öffentliche
-  SHA-256-Fingerabdruck – er gehört als `EXPECTED_CERT_SHA256` in
-  `.github/workflows/android.yml`.
-- **Sichern:** den Ordner `Notizbuch-Signatur` zusätzlich an einem zweiten
-  Ort ablegen. Ohne Schlüssel + Passwort keine Updates mehr: dann wieder
-  deinstallieren/neu installieren und ein neuer Schlüssel (und später keine
-  Registrierung des Pakets bei Googles Entwickler-Verifizierung).
-  Wird „Dokumente“ von OneDrive synchronisiert, liegt die – mit dem Passwort
-  verschlüsselte – `.p12` auch dort; das ist als Zusatz-Backup in Ordnung,
-  das Passwort steht nie im Ordner (nur im Passwortmanager).
-- Secrets neu setzen (Schlüssel bleibt): Skript mit `-NurSecretsSetzen`.
+- Ablage: `%USERPROFILE%\source\repos\Notebook\Notizbuch-Signatur`
+  (Schlüssel `notizbuch-release.p12`, Zertifikat, `passwort.txt`).
+- Schlüssel und Passwort liegen auf Nutzerwunsch gemeinsam auf dem PC: kein
+  Passwortmanager nötig, aber wer den Ordner lesen kann, kann Updates
+  signieren.
+- Ohne Schlüssel und Passwort gibt es keine Updates mehr über die
+  installierte App; den Ordner deshalb an einem zweiten Ort sichern.
+- GitHub-Secrets erneut hinterlegen (PowerShell):
+
+  ```powershell
+  $d = "$env:USERPROFILE\source\repos\Notebook\Notizbuch-Signatur"
+  gh secret set NOTIZBUCH_KEYSTORE_BASE64 --repo tschachim/notizbuch-app --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$d\notizbuch-release.p12")))
+  gh secret set NOTIZBUCH_KEYSTORE_PASSWORD --repo tschachim/notizbuch-app --body (Get-Content "$d\passwort.txt" -Raw).Trim()
+  ```
+
+- Der Schlüssel-Alias `notizbuch` ist kein Geheimnis und steht als Konstante
+  `NOTIZBUCH_KEY_ALIAS` im Workflow (als Secret maskierte GitHub jedes
+  „notizbuch“ im Log). Der öffentliche SHA-256-Fingerabdruck des Zertifikats
+  steht als `EXPECTED_CERT_SHA256` in `.github/workflows/android.yml`.
 - Der Schlüssel kommt **nie** ins Repo (`.gitignore`: `*.p12`, `*.jks`,
   `*.keystore`, `keystore.properties`). Der Workflow bekommt ihn nur über die
   zwei Secrets; das Passwort wird nie ausgegeben.
@@ -96,8 +78,9 @@ Nichts deinstallieren – Verbindung, PAT und API-Key bleiben erhalten.
   einen Emulator-Smoke-Test der Spracheingabe-Brücke.
 - Erst danach auf `main`: Der Job „release“ baut signiert, prüft
   Zertifikat-Fingerabdruck, RECORD_AUDIO, „nicht debuggable“ und
-  versionCode > veröffentlicht – und ersetzt erst dann das Release
-  „android-apk“. Scheitert etwas, bleibt das alte Release unverändert.
+  versionCode > veröffentlicht (nur bei gleichem Paketnamen) – und ersetzt
+  erst dann das Release „android-apk“. Scheitert etwas, bleibt das alte Release
+  unverändert.
 - `versionCode` in `android/app/build.gradle` bei **jeder** APK-Änderung um 1
   erhöhen. Der Job „release“ scheitert absichtlich, wenn der versionCode nicht
   größer ist als der des veröffentlichten APK – auch bei einem Push auf

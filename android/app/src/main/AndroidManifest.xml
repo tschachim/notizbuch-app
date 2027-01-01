@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Spracheingabe (DECISIONS #140): Laufzeit-Berechtigung, abgefragt erst
@@ -35,6 +36,24 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Umzug aus der alten App (DECISIONS #143). Bewusst OHNE BROWSABLE:
+             Webseiten im Browser sollen den Umzug nicht auslösen können
+             (deshalb die Lint-Ausnahme, es ist kein Web-Deep-Link). Leere
+             taskAffinity: gehört nie zur Aufgabe der App selbst. -->
+        <activity
+            android:name=".ImportActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            tools:ignore="AppLinkUrlError">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="notizbuch-umzug" android:host="v1" />
             </intent-filter>
         </activity>
     </application>

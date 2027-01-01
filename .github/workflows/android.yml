@@ -8,6 +8,10 @@
 #           Signatur: NICHT installieren).
 # smoke   - (optional, nicht blockierend) Emulator-Smoke-Test der
 #           Spracheingabe-Bruecke mit dem Debug-APK.
+# umzug   - EINMALIG vor der Veroeffentlichung der neuen Kennung (DECISIONS
+#           #143): Emulator-Test der Uebernahme aus dem veroeffentlichten
+#           1.0-APK. Darf blockieren; vor dem Merge wieder entfernen (samt
+#           android/tools/umzug-cdp.mjs).
 # release - Push auf main bzw. manueller Start auf main: Release-Build mit dem
 #           festen Schluessel, Pruefungen (Zertifikat-Fingerabdruck,
 #           RECORD_AUDIO, nicht debuggable, versionCode groesser als
@@ -35,12 +39,11 @@ permissions:
   contents: read
 
 env:
-  APP_ID: io.github.tschachim.notizbuch
+  APP_ID: io.github.tschachim.notizbuch2
   # Oeffentlicher SHA-256-Fingerabdruck des Signier-ZERTIFIKATS (nicht
-  # geheim), ausgegeben von android/tools/signierschluessel-erzeugen.ps1.
-  # Platzhalter bis zum Erzeugen: scheitert absichtlich an der Formatpruefung.
-  EXPECTED_CERT_SHA256: "FINGERABDRUCK-AUS-DEM-SKRIPT-EINTRAGEN"
-  # Alias des Schluessels im PKCS12 (android/tools/signierschluessel-erzeugen.ps1).
+  # geheim): 64 Hex-Zeichen, klein, ohne Doppelpunkte.
+  EXPECTED_CERT_SHA256: "30add00abd555a4cf68646981c0265fb12cad8cc96aafaa46768f3a14978af31"
+  # Alias des Schluessels im PKCS12.
   # Bewusst KEIN Secret: er ist kein Geheimnis, und als Secret maskierte GitHub
   # jedes "notizbuch" im Log (Paketname, Repo, APK-Name wuerden zu "***").
   NOTIZBUCH_KEY_ALIAS: notizbuch
@@ -118,6 +121,52 @@ jobs:
           # welche Dateien der Upload-Schritt gefunden hat (gemeinsamer Vorfahre).
           script: node android/tools/smoke-cdp.mjs "$(find smoke -name app-debug.apk | head -n 1)"
 
+  umzug:
+    needs: check
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: notizbuch-debug-NICHT-INSTALLIEREN
+          path: smoke
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Website des Branches bauen
+        run: |
+          npm ci
+          npm run build
+
+      - name: Veroeffentlichtes 1.0-APK laden
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download android-apk --repo "$GITHUB_REPOSITORY" --pattern notizbuch.apk --dir alt
+
+      - name: KVM fuer den Emulator freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator-Test des Umzugs
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          # Das veroeffentlichte 1.0-APK stammt aus assembleDebug, ist also
+          # debuggable und damit per DevTools erreichbar. google_apis
+          # (userdebug) gibt die WebView-DevTools ausserdem fuer jede App frei.
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node android/tools/umzug-cdp.mjs alt/notizbuch.apk "$(find smoke -name app-debug.apk | head -n 1)" dist
+
   release:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -152,5 +201,5 @@ jobs:
           gh release delete android-apk --yes --cleanup-tag || true
           gh release create android-apk notizbuch.apk \
             --target "$GITHUB_SHA" \
-            --title "Notizbuch Android-App" \
-            --notes "WebView-Huelle um https://tschachim.github.io/notizbuch-app/ mit Spracheingabe (Mikrofon-Knopf). Die App laedt immer die aktuelle Website. Signiert mit festem Schluessel (Zertifikat SHA-256 ${EXPECTED_CERT_SHA256}). Updates: neues APK herunterladen und ueber die installierte App installieren - Verbindung, PAT und API-Key bleiben erhalten. EINMALIG beim Umstieg von Version 1.0: alte App vorher deinstallieren (andere Signatur), danach PAT und API-Key neu eingeben. Anleitung: android/README.md im Repo."
+            --title "Notizbuch 2 Android-App" \
+            --notes "WebView-Huelle um https://tschachim.github.io/notizbuch-app/ mit Spracheingabe (Mikrofon-Knopf). Die App laedt immer die aktuelle Website. Signiert mit festem Schluessel (Zertifikat SHA-256 ${EXPECTED_CERT_SHA256}). Umstieg von der alten App (1.0): Notizbuch 2 neben der alten App installieren, dann in der alten App auf \"In neue App uebernehmen\" tippen und in der neuen bestaetigen. Spaetere Updates: neues APK herunterladen und einfach darueber installieren. Anleitung: android/README.md im Repo."

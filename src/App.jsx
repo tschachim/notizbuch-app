@@ -52,8 +52,14 @@ import {
 } from "./lib/dictation.js";
 import { getAndroidBridge, openAndroidSettings, readSpeechPrefs } from "./lib/androidSpeech.js";
 import SettingsDialog from "./components/SettingsDialog.jsx";
+import AppUmzug from "./components/AppUmzug.jsx";
+import { sanitizeGhName } from "./lib/appUmzug.js";
 import DocEditor from "./components/DocEditor.jsx";
 import QuickNotes from "./components/QuickNotes.jsx";
+
+// Einzige Stelle für den Versions-Bump: Kopfzeile und Diagnose der
+// Spracheingabe zeigen diese Konstante (tests/androidSpeech.test.js).
+const APP_VERSION = "v7.62";
 
 /* Geräte-lokale UI-Einstellungen (Spaltenbreiten, Schnellnotizen) */
 const LAYOUT_KEY = "notizbuch:layout";
@@ -148,20 +154,6 @@ export const initialDocFor = (name) =>
 /* sie jederzeit überschreiben). PAT/API-Key dagegen NIEMALS aus der URL  */
 /* – siehe findSensitiveUrlParams unten und DECISIONS.                   */
 /* ------------------------------------------------------------------ */
-
-const GH_NAME_RE = /^[A-Za-z0-9._-]+$/;
-const CONNECT_PREFILL_MAX_LEN = 100;
-
-// Defensive Säuberung EINES Feldwerts: trim, Länge <= 100, nur GitHub-
-// namenssichere Zeichen (Buchstaben/Ziffern/Punkt/Unterstrich/Bindestrich –
-// deckt reguläre Owner-/Repo-Namen ab). Unpassende Werte liefern null
-// (still ignorieren, KEIN Fehler-Banner für einen kaputten/manipulierten
-// Query-Parameter).
-function sanitizeGhName(raw) {
-  const v = String(raw || "").trim();
-  if (!v || v.length > CONNECT_PREFILL_MAX_LEN || !GH_NAME_RE.test(v)) return null;
-  return v;
-}
 
 // Liest ?owner=…&repo=… aus einem Such-String (window.location.search) und
 // liefert { owner, repo } NUR wenn BEIDE Felder gültig sind – ein
@@ -488,9 +480,9 @@ export function buildSendErrorText(e) {
   // vollständigen Rat ("Bitte anders formulieren oder ein anderes Modell
   // wählen (z. B. …)") – ein hier zusätzlich angehängter, gleichlautender
   // Hinweis wäre eine Wiederholung. Nacharbeit (Runde 4): das dort genannte
-  // Beispielmodell ist NICHT immer "Sonnet 5" – refusalMessage() nennt IMMER
-  // ein ANDERES Modell als das gerade abgelehnte (Opus 5.5 statt Sonnet 5,
-  // wenn Sonnet 5 selbst abgelehnt hat, sonst Sonnet 5), siehe dort. Für alle
+  // Beispielmodell ist NICHT immer dasselbe – refusalMessage() nennt IMMER
+  // ein ANDERES Modell als das gerade abgelehnte (Opus 5.6, wenn Sonnet 5.6
+  // selbst abgelehnt hat, sonst Sonnet 5.6), siehe dort. Für alle
   // ANDEREN Fehler bleibt der bisherige Wortlaut Byte für Byte unverändert.
   if (e && e.refusal) {
     return "Anfrage fehlgeschlagen: " + msg + ". Deine Nachricht steht wieder im Eingabefeld.";
@@ -4217,11 +4209,16 @@ export default function NotizbuchApp() {
 
   const changeModel = (id) => setModel(id);
 
+  // Umzug in die neue Android-App (#143): in Ladebildschirm UND App jeweils
+  // erstes Kind der Wurzel, damit React ihn beim Wechsel nicht neu einhängt.
+  const umzug = <AppUmzug verbunden={!!settings} />;
+
   /* ---------- Ladebildschirm ---------- */
   if (!loaded) {
     return (
-      <div className="h-screen w-full flex items-center justify-center bg-slate-100">
-        <div className="flex items-center gap-2 text-slate-500">
+      <div className="h-screen w-full flex flex-col bg-slate-100">
+        {umzug}
+        <div className="flex-1 flex items-center justify-center gap-2 text-slate-500">
           <Loader2 size={18} className="animate-spin" />
           <span className="text-sm">Wissensbasis wird geladen …</span>
         </div>
@@ -4253,6 +4250,7 @@ export default function NotizbuchApp() {
 
   return (
     <div className="h-screen w-full flex flex-col bg-slate-100 text-slate-900 font-sans">
+      {umzug}
 
       {/* Kopfzeile */}
       {/* Review-Fix (Runde "Nachbesserung", PFLICHT/gelb): gap-2 sprengte bei
@@ -4282,7 +4280,7 @@ export default function NotizbuchApp() {
         )}
         {/* Version auf sehr schmalen Screens ausblenden – der Header muss
             samt Historie/Einstellungen in 360 px passen (QA-Finding A3). */}
-        <span className="hidden sm:inline font-mono text-xs text-slate-400">v7.61</span>
+        <span className="hidden sm:inline font-mono text-xs text-slate-400">{APP_VERSION}</span>
         <span className={"w-2 h-2 rounded-full ml-1 " + dotClass}
           title={
             saveState === "saved" ? "Gespeichert (im Daten-Repo)"
@@ -4297,8 +4295,8 @@ export default function NotizbuchApp() {
             value={model}
             onChange={(e) => changeModel(e.target.value)}
             // Review-Fix (Runde 5, blau/optional, DECISIONS #117): max-w-24
-            // (96px) schnitt "Fable 5.1" je nach Schriftbreite auf
-            // "Fable 5." ab – nicht mehr von "Fable 5" unterscheidbar.
+            // (96px) schnitt je nach Schriftbreite die Versionsnummer ab
+            // ("Fable 5." statt "Fable 5.2").
             // max-w-28 (112px) schafft auf schmalen Bildschirmen (< sm)
             // wieder genug Platz für den vollen Modellnamen.
             className="appearance-none text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg pl-2 pr-6 py-1 text-slate-700 max-w-28 sm:max-w-none"
@@ -5436,11 +5434,9 @@ export default function NotizbuchApp() {
           onMemorySave={handleMemorySave}
           autocorrect={autocorrect}
           onAutocorrectChange={handleAutocorrectChange}
-          // DECISIONS #140: Versionsstring für die Diagnose der Spracheingabe
-          // (Android-App). MUSS beim Versions-Bump zusammen mit dem Literal im
-          // Header geändert werden; tests/androidSpeech.test.js vergleicht
-          // beide und schlägt bei Abweichung fehl.
-          appVersion="v7.61"
+          // DECISIONS #140: Version für die Diagnose der Spracheingabe
+          // (Android-App).
+          appVersion={APP_VERSION}
         />
       )}
     </div>
