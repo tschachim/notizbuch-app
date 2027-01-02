@@ -3,7 +3,7 @@ import {
   BookOpen, Send, Pencil, X, Check, History, Download, Copy,
   RotateCcw, GitCommit, ChevronDown, Loader2, Upload, ImagePlus,
   Settings, AlertTriangle, StickyNote, Paperclip, Trash2, FileUp,
-  ArrowUp, ArrowDown, Plus, ListTree, Archive, Maximize2, Minimize2, Info, Mic,
+  ArrowUp, ArrowDown, Plus, ListTree, Archive, Info, Mic,
 } from "lucide-react";
 
 import { applyOpsDetailed, dispHead, PLACEHOLDER_LINE, stripInboxPlaceholder } from "./lib/ops.js";
@@ -59,7 +59,7 @@ import QuickNotes from "./components/QuickNotes.jsx";
 
 // Einzige Stelle für den Versions-Bump: Kopfzeile und Diagnose der
 // Spracheingabe zeigen diese Konstante (tests/androidSpeech.test.js).
-const APP_VERSION = "v7.62";
+const APP_VERSION = "v7.63";
 
 /* Geräte-lokale UI-Einstellungen (Spaltenbreiten, Schnellnotizen) */
 const LAYOUT_KEY = "notizbuch:layout";
@@ -101,12 +101,20 @@ const saveQuickNotesCache = (notes, base) => {
 // (nie zusammengesetzt), damit der Tailwind-Scanner sie findet. "starting"
 // pulsiert bewusst NICHT: dort ist evtl. noch der Berechtigungsdialog offen,
 // und pulsierendes Rot soll "jetzt sprechen" heißen.
+// v7.63 (DECISIONS #145): alle drei Knöpfe der Eingabezeile sind fest
+// 40×40 px, damit kein Zustandswechsel einen Nachbarn verschiebt. Der Rahmen
+// um den Mikrofon-Knopf ist im Ruhezustand durchsichtig.
+const COMPOSER_BTN_CLASS = "w-10 h-10 shrink-0 flex items-center justify-center rounded-full ";
 const DICT_BTN_CLASS = {
-  idle: "p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-white text-slate-600 hover:bg-slate-50",
-  starting: "p-2.5 sm:p-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-600",
-  listening: "p-2.5 sm:p-3 rounded-xl border border-rose-600 bg-rose-600 text-white motion-safe:animate-pulse",
-  stopping: "p-2.5 sm:p-3 rounded-xl border border-rose-600 bg-rose-600 text-white opacity-60",
+  idle: "border border-transparent text-slate-600 hover:bg-slate-100",
+  starting: "border border-rose-300 bg-rose-50 text-rose-600",
+  listening: "border border-rose-600 bg-rose-600 text-white motion-safe:animate-pulse",
+  stopping: "border border-rose-600 bg-rose-600 text-white opacity-60",
 };
+// Maße, die das Chat-Textfeld und sein unsichtbarer Zwilling (liegt darunter
+// und gibt die Höhe vor) GEMEINSAM haben müssen: weicht eines ab, bricht der
+// Zwilling anders um als das Feld.
+const COMPOSER_TEXT_CLASS = "px-1 py-2.5 text-sm ";
 const DICT_TITLE = {
   idle: "Diktieren (Spracherkennung des Browsers, wird an den Text angehängt)",
   starting: "Mikrofon startet … – antippen bricht ab",
@@ -275,7 +283,7 @@ const WELCOME = {
     "Hallo! Ich bin dein Notizbuch. Erzähl mir einfach, was du festhalten willst – " +
     "ich trage es rechts strukturiert in die Wissensbasis ein, ordne es bestehenden Themen zu " +
     "und melde mich, wenn mir Verbindungen, Widersprüche oder offene Punkte auffallen. " +
-    "Du kannst auch Screenshots einfügen (einfügen oder Bild-Knopf) – ich analysiere sie und " +
+    "Du kannst auch Screenshots einfügen (einfügen oder über „+“) – ich analysiere sie und " +
     "lege sie mit Titel und Beschreibung im Dokument ab.",
 };
 
@@ -833,6 +841,76 @@ function NotebookMenu({ notebooks, activeNb, nbIcons, disabled, onSelect, onNew,
 }
 
 /* ------------------------------------------------------------------ */
+/* „+“-Menü der Chat-Eingabezeile (v7.63, DECISIONS #145)               */
+/* Muster wie NotebookMenu; die zwei Einträge sind echte Buttons, eine  */
+/* eigene Pfeiltasten-Logik braucht es dafür nicht.                     */
+/* ------------------------------------------------------------------ */
+function ComposerMenu({ canArchive, onAttach, onArchive }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const btnRef = useRef(null);
+
+  const close = (refocus) => {
+    setOpen(false);
+    if (refocus && btnRef.current) btnRef.current.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => { if (e.key === "Escape") close(true); };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // action läuft SYNCHRON im Klick: der Datei-Dialog verlangt eine
+  // Nutzergeste (auch in der Android-App).
+  const choose = (action) => { close(true); action(); };
+  const itemClass = "w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-700 " +
+    "enabled:hover:bg-indigo-50 disabled:opacity-40";
+
+  return (
+    <div className="relative shrink-0" ref={rootRef}>
+      <button
+        type="button"
+        ref={btnRef}
+        onClick={() => setOpen((v) => !v)}
+        className={COMPOSER_BTN_CLASS + "text-slate-600 hover:bg-slate-100"}
+        title="Anhängen und mehr"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <Plus size={20} />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute left-0 bottom-full mb-2 z-[45] w-60 max-w-[80vw] bg-white border border-slate-300 rounded-lg shadow-xl py-1"
+        >
+          <button type="button" role="menuitem" title="Bild oder Datei anhängen"
+            onClick={() => choose(onAttach)} className={itemClass}>
+            <ImagePlus size={16} className="shrink-0" />
+            <span>Bild oder Datei anhängen</span>
+          </button>
+          <button type="button" role="menuitem"
+            title="Chat archivieren: als Markdown im Daten-Repo ablegen und leeren"
+            disabled={!canArchive} onClick={() => choose(onArchive)} className={itemClass}>
+            <Archive size={16} className="shrink-0" />
+            <span>Chat archivieren</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Haupt-Komponente                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -897,9 +975,6 @@ export default function NotizbuchApp() {
   const collapsed = collapsedAll[activeNb] || {};
 
   const [input, setInput] = useState("");
-  // v7.2: Eingabefeld per Knopf vergrößerbar (lange Prompts) – rein lokaler
-  // UI-Zustand, kein Persistieren nötig (Bildschirmgröße/Vorliebe pro Sitzung).
-  const [inputExpanded, setInputExpanded] = useState(false);
   // v7.59 (Spracheingabe am Chat-Eingabefeld, DECISIONS #139): Zustand des
   // Diktat-Controllers (lib/dictation.js), der letzte Hinweis dazu (eigene
   // Zeile über dem Eingabefeld statt setBanner, siehe dort) und die Refs, mit
@@ -2241,8 +2316,9 @@ export default function NotizbuchApp() {
     // Effekt auf dictState (unten) ruft send() erneut auf, sobald der
     // Abschnitt zu Ende ist. Grund: Auf Chrome Android fehlt den
     // Zwischenergebnissen der instabile Schluss, sofortiges Senden verlöre die
-    // letzten Wörter. Das Senden hat der Nutzer selbst ausgelöst (Knopf oder
-    // Enter) - es ist kein "automatisches Senden" des Diktats. Diese Zeile
+    // letzten Wörter. Das Senden hat der Nutzer selbst ausgelöst (Enter im
+    // Feld; der Knopf ist während des Diktats gesperrt, v7.63) - es ist kein
+    // "automatisches Senden" des Diktats. Diese Zeile
     // steht bewusst HINTER den Guards oben: bei leerem Feld/busy/archiving
     // läuft das Diktat unbeeinflusst weiter.
     const d = dictRef.current;
@@ -2804,7 +2880,7 @@ export default function NotizbuchApp() {
     try { ta.setSelectionRange(n, n); } catch (e) { /* egal */ }
   }, [dictState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Während des Diktats das Textende sichtbar halten (das Feld hat nur 2 Zeilen).
+  // Während des Diktats das Textende sichtbar halten (die Feldhöhe ist gedeckelt).
   useEffect(() => {
     if (!dictActive) return;
     const ta = chatInputRef.current;
@@ -4689,31 +4765,67 @@ export default function NotizbuchApp() {
                 </div>
               )}
             </div>
-            <div className="flex items-end gap-1.5 sm:gap-2">
-              <button
-                onClick={() => setConfirmArchive((v) => !v)}
-                disabled={!chat.some((m) => m.ts)}
-                className={"p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-white text-slate-600 " +
-                  (chat.some((m) => m.ts) ? "hover:bg-slate-50" : "opacity-40")}
-                title="Chat archivieren: als Markdown im Daten-Repo ablegen und leeren"
-              >
-                <Archive size={18} />
-              </button>
-              <button
-                onClick={() => imgInputRef.current && imgInputRef.current.click()}
-                className="p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-                title="Bild oder Datei anhängen"
-              >
-                <ImagePlus size={18} />
-              </button>
+            {/* Eingabezeile als EIN Rahmen (v7.63, DECISIONS #145): [+] Feld
+                [Mikrofon] [Senden]. Ein Tipp auf die freie Fläche (nicht auf
+                einen Knopf) führt ins Feld; den Fokus zeigt der Rahmen, weil
+                das Feld selbst keinen Rand hat. */}
+            <div
+              data-composer
+              onClick={(e) => {
+                if (e.target === e.currentTarget && chatInputRef.current) chatInputRef.current.focus();
+              }}
+              className="flex items-end p-1 rounded-3xl border border-slate-300 bg-white focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500"
+            >
+              <ComposerMenu
+                canArchive={chat.some((m) => m.ts)}
+                onAttach={() => imgInputRef.current && imgInputRef.current.click()}
+                onArchive={() => setConfirmArchive(true)}
+              />
               <input
                 ref={imgInputRef}
                 type="file"
                 onChange={(e) => { attachAny(e.target.files && e.target.files[0]); e.target.value = ""; }}
                 className="hidden"
               />
-              {/* Mikrofon-Knopf (v7.59, DECISIONS #139): links vom Feld, damit
-                  ein hastiger Tipp beim Beenden nicht auf "Senden" landet. Ohne
+              {/* Das Feld wächst mit (v7.63): ein unsichtbarer Zwilling mit
+                  demselben Text gibt die Höhe vor, das Feld liegt passgenau
+                  darüber - ohne Messen, also auch bei Diktat, Leeren nach dem
+                  Senden und geänderter Spaltenbreite richtig, auch in Firefox.
+                  Das angehängte Leerzeichen hält eine Zeile offen (leeres Feld,
+                  Umbruch am Textende). Das Feld darf die Höhe NICHT selbst
+                  mitbestimmen (beide in einer Grid-Zelle): Chrome unter
+                  Windows behält dann bei manchen Texten einen Scrollbalken,
+                  bricht schmaler um und bleibt eine Zeile zu niedrig. */}
+              <div className="relative flex-1 min-w-0">
+                <div
+                  aria-hidden="true"
+                  data-composer-mirror
+                  className={COMPOSER_TEXT_CLASS + "max-h-40 sm:max-h-64 invisible overflow-hidden whitespace-pre-wrap break-words"}
+                >
+                  {input + " "}
+                </div>
+                <textarea
+                  ref={chatInputRef}
+                  value={input}
+                  // v7.59 (DECISIONS #139): während des Diktats schreibgeschützt
+                  // - keine Bildschirmtastatur, keine Tastatur-Komposition
+                  // gegen die programmatischen Textänderungen.
+                  readOnly={dictActive}
+                  onChange={(e) => setInput(e.target.value)}
+                  onPaste={handlePaste}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+                  }}
+                  rows={1}
+                  placeholder="Notiz eintippen …"
+                  // v7.57 (Nutzerwunsch): getippter Text UND Platzhalter in
+                  // 14px wie die Chat-Blasen (siehe COMPOSER_TEXT_CLASS). Den
+                  // Fokus-Zoom von iOS Safari unter 16px verhindert zentral
+                  // src/lib/viewport.js (DECISIONS #117).
+                  className={COMPOSER_TEXT_CLASS + "absolute inset-0 w-full h-full resize-none overflow-x-hidden overflow-y-auto bg-transparent text-slate-800 outline-none"}
+                />
+              </div>
+              {/* Mikrofon-Knopf (v7.59, DECISIONS #139). Ohne
                   Browser-Unterstützung (Firefox, WebView, unsicherer Kontext)
                   gar nicht gerendert. aria-label bleibt konstant, der Zustand
                   steckt in aria-pressed (ein wechselndes Label dazu läse ein
@@ -4728,68 +4840,21 @@ export default function NotizbuchApp() {
                   aria-pressed={dictActive}
                   title={DICT_TITLE[dictState]}
                   data-dictation={dictState}
-                  className={DICT_BTN_CLASS[dictState]}
+                  className={COMPOSER_BTN_CLASS + DICT_BTN_CLASS[dictState]}
                 >
                   <Mic size={18} />
                 </button>
               )}
-              <div className="relative flex-1 min-w-0">
-                <textarea
-                  ref={chatInputRef}
-                  value={input}
-                  // v7.59 (DECISIONS #139): während des Diktats schreibgeschützt
-                  // - keine Bildschirmtastatur, keine Tastatur-Komposition
-                  // gegen die programmatischen Textänderungen.
-                  readOnly={dictActive}
-                  onChange={(e) => setInput(e.target.value)}
-                  onPaste={handlePaste}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
-                  }}
-                  rows={inputExpanded ? 10 : 2}
-                  placeholder="Notiz eintippen, diktieren oder Screenshot einfügen …"
-                  // v7.57 (Nutzerwunsch, Nachtrag): getippter Text UND
-                  // Platzhalter jetzt beide text-sm (14px) – so groß wie die
-                  // Chat-Blasen. Eine eigene, größere Platzhalter-Utility-
-                  // Klasse entfällt (der Platzhalter erbt die Größe bereits
-                  // vom Element selbst, siehe className unten – KEINEN
-                  // eigenen Klassennamen dafür in diesem Kommentar nennen,
-                  // sonst hält der naive Tailwind-v4-Textscanner ihn für
-                  // eine echte, verwendete Klasse und erzeugt totes CSS).
-                  // Der frühere Grund, den getippten Text bei text-base
-                  // (16px) zu belassen (iOS Safari zoomt beim Fokussieren
-                  // eines Eingabefelds mit einer Schriftgröße unter 16px
-                  // automatisch in die Seite hinein), entfällt NICHT – er
-                  // wird stattdessen zentral über src/lib/viewport.js
-                  // (maximum-scale=1 im viewport-Meta-Tag, siehe
-                  // src/main.jsx) abgedeckt, statt einzelne Eingabefelder
-                  // künstlich groß zu halten (DECISIONS #117).
-                  // v7.57.2 (Nutzerbefund "Eingabefeld sitzt zu weit oben", DECISIONS
-                  // #132): "block" – eine textarea ist per Browser-Default
-                  // inline-block und sitzt auf der Text-Grundlinie ihres Wrappers;
-                  // die Unterlängen-Lücke (6 px) machte den Wrapper höher als das
-                  // Feld, und die per items-end ausgerichteten Buttons standen
-                  // dadurch 6 px unter der textarea-Unterkante.
-                  className={"block w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 pr-9 text-sm text-slate-800 " +
-                    // rows=10 wäre auf schmalen Bildschirmen zu hoch (sprengt
-                    // den sichtbaren Bereich) – max-h deckelt dort auf ca. 7
-                    // Zeilen (text-sm-Zeilenhöhe); ab sm passen die vollen 10
-                    // Zeilen ohne Deckelung, überschüssiger Text scrollt.
-                    (inputExpanded ? "max-h-40 sm:max-h-64 overflow-y-auto" : "")}
-                />
-                <button
-                  type="button"
-                  onClick={() => setInputExpanded((v) => !v)}
-                  className="absolute top-1.5 right-1.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                  title={inputExpanded ? "Eingabefeld verkleinern" : "Eingabefeld vergrößern"}
-                >
-                  {inputExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                </button>
-              </div>
+              {/* Senden steht IMMER an derselben Stelle und ist während eines
+                  Diktats gesperrt (v7.63): ein hastiger Tipp beim Beenden
+                  schickt so nichts ab. */}
               <button
+                type="button"
                 onClick={send}
-                className={"p-3 rounded-xl bg-indigo-700 text-white " +
-                  (busy || archiving || (!input.trim() && !pendingImg && !pendingFile) ? "opacity-40" : "hover:bg-indigo-800")}
+                disabled={dictActive}
+                className={COMPOSER_BTN_CLASS + "ml-1 bg-indigo-700 text-white " +
+                  (dictActive || busy || archiving || (!input.trim() && !pendingImg && !pendingFile)
+                    ? "opacity-40" : "hover:bg-indigo-800")}
                 title="Senden"
               >
                 <Send size={18} />

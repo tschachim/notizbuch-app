@@ -369,17 +369,19 @@ Abschnitt ‚QA-Ergebnisse‘ zusammen.“ Erwartet: Abschnitt existiert
 danach, KEINE Einträge verloren (alle QA-Texte von vorher noch
 auffindbar), Commit vorhanden.
 
-**C7 [VERBUNDEN] Chat-Archivierung.** Archiv-Knopf (Kartonsymbol links
-neben dem Anhang-Knopf) anklicken. Erwartet: Bestätigungsleiste
+**C7 [VERBUNDEN] Chat-Archivierung.** In der Eingabezeile den „+“-Knopf
+(title „Anhängen und mehr“) anklicken und im Menü „Chat archivieren“
+wählen. Erwartet: Das Menü schließt, die Bestätigungsleiste
 „Gesamten Chat als Markdown im Daten-Repo (chats/) ablegen und hier
 leeren?“ mit „Archivieren“ und „Abbrechen“ erscheint über der
 Eingabezeile. Dann „Abbrechen“ klicken: Leiste verschwindet,
 Chat-Verlauf unverändert, kein Commit im Daten-Repo.
 NUR wenn der verbundene Repo-Name auf „-qa“ endet (unmittelbar vorher
 im Einstellungs-Dialog verifiziert!) zusätzlich der Erfolgs-Pfad:
-Leiste erneut öffnen, „Archivieren“ klicken. Erwartet: Erfolgs-Banner
+Leiste erneut über „+“ → „Chat archivieren“ öffnen, „Archivieren“ klicken. Erwartet: Erfolgs-Banner
 „Chat archiviert: N Nachrichten → chats/chat-….md“, Chat zeigt danach
-nur noch die Begrüßung, Archiv-Knopf ist deaktiviert. Dann kurz warten,
+nur noch die Begrüßung, „Chat archivieren“ im „+“-Menü ist deaktiviert.
+Dann kurz warten,
 bis das Leeren synchronisiert ist (das Speichern von state.json läuft
 debounced, ca. 3–5 s; Status „Gespeichert“ abwarten), erst danach neu
 laden – der Chat bleibt leer (kein Wiederauftauchen).
@@ -394,14 +396,20 @@ leer). Das ist per Unit-/jsdom-Regressionstest (`tests/quickNotesSync.test.jsx`,
 Fall „R2“) abgedeckt und im Alltag ohne zweites Gerät kaum manuell
 reproduzierbar – kein separater Testschritt hier nötig.
 
-**C8 [OFFEN] Eingabefeld vergrößern.** Kleinen Vergrößern-Knopf (oben
-rechts im Eingabefeld) anklicken. Erwartet: Eingabefeld wird sichtbar
-größer (mehrzeilig, bei sehr langem Text scrollbar statt den Bildschirm
-zu sprengen), der Knopf wechselt auf ein Verkleinern-Symbol; erneuter
-Klick stellt die kompakte Größe wieder her. Umschalt+Enter fügt in
-beiden Größen weiterhin einen Zeilenumbruch ein; Enter (ohne Umschalt)
-löst weiterhin denselben Sende-Versuch aus wie vorher (ohne Verbindung
-öffnet es die Einstellungen statt zu senden).
+**C8 [OFFEN] Eingabefeld wächst mit (v7.63, DECISIONS #145; ersetzt den
+Vergrößern-Knopf).** Das leere Feld ist eine Zeile hoch, einen
+Vergrößern-Knopf gibt es nicht. Mit Umschalt+Enter mehrere Zeilen
+schreiben: Das Feld wächst mit jeder Zeile nach oben, „+“, Mikrofon und
+Senden bleiben unten; Löschen macht es wieder kleiner. Unter dem Deckel
+gilt bei jedem Schritt `ta.scrollHeight === ta.clientHeight` (kein
+Scrollbalken, keine fehlende Zeile; in Chrome/Windows auch mit Fließtext
+prüfen, der gerade an den Zeilenumbruch reicht). 30 Zeilen per
+nativem Setter plus `input`-Event setzen (wie im Diktat-Vorspann): Das
+Feld ist höchstens 160 px (unter 640 px Fensterbreite) bzw. 256 px hoch
+und scrollt darüber. Mit langem Fließtext die Spaltenbreite ändern
+(Trenner am PC ziehen bzw. iframe-Breite ändern): Die Höhe folgt dem neuen
+Umbruch. Enter (ohne Umschalt) löst denselben Sende-Versuch aus wie vorher
+(ohne Verbindung öffnet es die Einstellungen statt zu senden).
 
 **C8b [OFFEN] Eingabefeld-Schriftgröße im Chat (v7.57, Nachtrag: getippter
 Text UND Platzhalter jetzt beide 14px, iOS-Zoom-Schutz via viewport-Meta-Tag,
@@ -448,8 +456,8 @@ gestarteten App, siehe `apple-mobile-web-app-capable` in `index.html`) –
 nur den automatischen Fokus-Zoom unterdrücken, echte Nutzergesten bleiben
 auf iOS ab Version 10 unberührt.
 
-**C8c [OFFEN] Chat-Eingabefeld bündig mit Buttons (v7.57.2, Nutzerbefund
-„Eingabefeld sitzt zu weit oben“, DECISIONS #132).** Prüft NUR die Optik, kein
+**C8c [OFFEN] Chat-Eingabezeile: ein Rahmen, alles unten bündig (v7.63,
+DECISIONS #145; Ursprung #132).** Prüft NUR die Optik, kein
 API-Aufruf nötig. Chat-Ansicht öffnen, dann per DevTools-Konsole:
 ```
 const ta = document.querySelector('textarea[placeholder^="Notiz eintippen"]');
@@ -457,28 +465,24 @@ const btn = document.querySelector('button[title="Senden"]');
 Math.abs(ta.getBoundingClientRect().bottom - btn.getBoundingClientRect().bottom) < 1
 ```
 Erwartet: `true` – Differenz der Unterkanten unter 1 px (Subpixel-Rundung bei
-DPR ≠ 1 erlaubt; vorher lag die textarea 6 px höher als die Buttons).
-Zusätzlich Sichtprüfung im Mobil-Viewport (375×812; im verdeckten QA-Chrome
-per 356-px-iframe, siehe „Hinweise QA-Chrome“ (b) oben) UND im
-Desktop-Fenster:
-Textfeld, Archiv- (title „Chat archivieren …“), Bild-anhängen- (title „Bild
-oder Datei anhängen“) und Senden-Button schließen unten auf einer Linie ab,
-kein Leerraum unter dem Textfeld. Auch mit
-aufgeklapptem Eingabefeld (Vergrößern-Button im Feld) prüfen.
-
-Ergänzung ab v7.59 (DECISIONS #139, Mikrofon-Knopf): Ist der Mikro-Knopf
-vorhanden (`button[data-dictation]`; er fehlt in Firefox und in der
-Android-WebView-App, dann entfällt dieser Teil), gehört er in die
-Unterkanten-Prüfung und in die Sichtprüfung der Reihe (375 und 356 px):
-Reihenfolge Archiv, Bild, Mikro, Feld, Senden, alle Unterkanten auf einer
-Linie. Konsole (im iframe über `contentDocument`):
+DPR ≠ 1 erlaubt).
+Zusätzlich Sichtprüfung im Mobil-Viewport (360 px; im verdeckten QA-Chrome
+per iframe, siehe „Hinweise QA-Chrome“ (b) oben, abweichend davon genau
+360 px breit) UND im Desktop-Fenster:
+EIN abgerundeter Rahmen mit weißem Grund enthält „+“ (title „Anhängen und
+mehr“), Textfeld ohne eigenen Rand, Mikrofon und Senden; alle schließen
+unten auf einer Linie ab, kein Leerraum unter dem Textfeld, auch bei
+mehrzeiligem Text. Reihe (im iframe über `contentDocument`):
 ```
-const row = ['button[title^="Chat archivieren"]', 'button[title="Bild oder Datei anhängen"]', 'button[data-dictation]', 'textarea[placeholder^="Notiz eintippen"]', 'button[title="Senden"]'].map((s) => document.querySelector(s)).filter(Boolean);
+const row = ['button[title="Anhängen und mehr"]', 'textarea[placeholder^="Notiz eintippen"]', 'button[data-dictation]', 'button[title="Senden"]'].map((s) => document.querySelector(s)).filter(Boolean);
 row.every((e) => Math.abs(e.getBoundingClientRect().bottom - row[row.length - 1].getBoundingClientRect().bottom) < 1)
 ```
-Erwartet: `true`. Die Beschreibung in C7 („Archiv-Knopf links neben dem
-Anhang-Knopf“) stimmt weiter: Archiv bleibt ganz links, der Mikro-Knopf
-sitzt rechts vom Anhang-Knopf. Layout-Details und Abmessungen: C35.
+Erwartet: `true` (ohne Mikro-Knopf, z. B. in Firefox, drei Elemente).
+Ein Klick auf eine freie Stelle im Rahmen (Polster bzw. bei mehrzeiligem
+Text die Fläche über „+“) setzt den Fokus ins Feld; der Rahmen zeigt den
+Fokus. „+“ öffnet nach oben ein Menü mit „Bild oder Datei anhängen“ und
+„Chat archivieren“; es ragt bei 360 px nicht aus dem Fenster und schließt
+mit Escape (Fokus zurück auf „+“) und Klick außerhalb. Layout-Maße: C35.
 
 **C9a [VERBUNDEN][API] Formel im Chat (reine Frage, kein Speicherauftrag).** Im
 QA-Notizbuch per Chat: „Erkläre kurz den Satz des Pythagoras mit Formel –
@@ -1121,8 +1125,8 @@ Versuch mit dem v7.54-Verhalten (Pille, Diff, Override, KEIN
 ℹ️-Nachbesserungs-Hinweis, da der Turn insgesamt verworfen bleibt); (c) wie
 C32(c). 🔴 bei Zeilenverlust oder -duplikat.
 
-**Diktat-Fälle C35–C40 (v7.59, DECISIONS #139) – Vorspann, Pflicht für
-C36–C39.** Der Tester klickt den Mikro-Knopf NIE ohne Fake: Sonst öffnet
+**Diktat-Fälle C35–C41 (v7.59, DECISIONS #139) – Vorspann, Pflicht für
+C36–C39 und C41.** Der Tester klickt den Mikro-Knopf NIE ohne Fake: Sonst öffnet
 Chrome den Mikrofon-Berechtigungsdialog, den der Tester nicht beantworten
 darf. Den Fake per javascript_tool VOR jedem Mikro-Klick installieren; die
 App liest den Konstruktor bei jedem Antippen neu. Jedes Szenario möglichst
@@ -1161,12 +1165,15 @@ Prüfungen auf die Hinweiszeile verwenden den Selektor
 `[data-dictation-hint]`, nie `[role="status"]`.
 
 **C35 [OFFEN] Mikrofon-Knopf: Sichtbarkeit und Layout.** Desktop-Chrome:
-Der Knopf ist sichtbar, Reihenfolge Archiv, Bild, Mikro, Feld, Senden;
+Der Knopf ist sichtbar, Reihenfolge „+“, Feld, Mikro, Senden;
 `data-dictation` „idle“, `aria-pressed` „false“, `title` beginnt mit
-„Diktieren“. Im 356-px-iframe (siehe „Hinweise QA-Chrome“ (b)): Inhaltsbreite
-des Felds (`clientWidth` minus Padding) ≥ 100 px; Mikro-Knopf ≥ 40×40 px;
-die Unterkanten von Feld, Archiv, Bild, Mikro und Senden weichen um < 1 px
-ab. Ab `sm` (Desktop-Breite): Archiv, Bild und Mikro 44×44 px.
+„Diktieren“; im Ruhezustand ohne sichtbaren Kasten. Im iframe nach
+„Hinweise QA-Chrome“ (b), abweichend davon genau 360 px breit (bei 356 px
+fehlen 4 px Textbreite), bei leerem Feld: Inhaltsbreite des Felds
+(`clientWidth` minus Padding) ≥ 200 px; der Rahmen `[data-composer]` ist
+≤ 50 px hoch und läuft nicht über (`scrollWidth <= clientWidth`); der
+Platzhalter „Notiz eintippen …“ ist ganz sichtbar. „+“, Mikro und Senden
+sind auf allen Breiten mindestens 40×40 px.
 
 **C36 [OFFEN] Diktat-Ablauf (Fake).** (a) Start: „QA-Test vorher“ ins Feld
 setzen, Fake installieren, Mikro-Knopf klicken → `data-dictation`
@@ -1178,9 +1185,10 @@ Statuszeile „Hört zu – …“.
 (b) Ergebnisse: `__res(['eins'])` → Feld „QA-Test vorher eins“;
 `__res(['eins zwei'], ['drei'])` → „QA-Test vorher eins zwei drei“;
 `__res(['Eins zwei drei', true])` → „QA-Test vorher Eins zwei drei“ (Final
-ersetzt Interim, nichts doppelt). (c) Vergrößern-Knopf (oben rechts im Feld)
-während „listening“ klicken → das Diktat läuft weiter (Zustand bleibt
-„listening“). (d) `__fire('end')` → „idle“, `readOnly` weg, Text bleibt,
+ersetzt Interim, nichts doppelt). (c) Während „listening“ ein Re-Render
+erzwingen (per nativem Setter ein Zeichen ans Feld anhängen und wieder
+entfernen, jeweils mit `input`-Event) → das Diktat läuft weiter (Zustand
+bleibt „listening“); der Senden-Knopf ist `disabled`. (d) `__fire('end')` → „idle“, `readOnly` weg, Text bleibt,
 Zahl der Chat-Nachrichten unverändert (nichts gesendet), kein Hinweis.
 (e) Zweites Diktat: Klick, `__fire('start')` → `__recs.length === 2`
 (neue Instanz); Final „danke“ + `__fire('end')` → Feld „… Eins zwei drei
@@ -1215,7 +1223,8 @@ Diktat-Prompt „QA-Test Diktat: Was ist zwei plus zwei? Bitte nichts notieren.�
 mit der verbundenen Variante von C38 (gefahren wird nur einer der beiden
 Fälle). Fake aus dem Vorspann installieren, Klick, `__fire('start')`,
 `__fire('result', __res(['QA-Test Diktat: Was ist zwei plus zwei? Bitte nichts
-notieren.', true]))`. Den Senden-Knopf klicken → `calls` enthält 'stop', es
+notieren.', true]))`. Im Feld Enter drücken (der Senden-Knopf ist während des
+Diktats `disabled`) → `calls` enthält 'stop', es
 ist noch KEINE Nachricht gesendet (aufgeschobenes Senden). Dann in EINEM
 Aufruf `__fire('error', { error: 'network' })` und `__fire('end')`, danach
 zwei bis drei `__tick()` abwarten. Erwartet: Das Senden läuft (die Nachricht
@@ -1231,26 +1240,28 @@ Aufräumen wie C38 (Hinweis per X schließen, Fake entfernen).
 API-Kosten).** Nur wenn die App NICHT verbunden ist (sonst übersprungen;
 die Variante [VERBUNDEN][API] ist im QA-Modus optional, mit genau einem
 Prompt „QA-Test Diktat: Was ist zwei plus zwei? Bitte nichts notieren.“):
-Fake installieren, Klick, `__fire('start')`, Interim „test“, dann den
-Senden-Knopf klicken (Hauptpfad) → `calls` enthält 'stop', sonst passiert
-noch nichts (Einstellungen NICHT geöffnet, keine neue Chat-Nachricht).
-Final „test fertig“ + `__fire('end')` → jetzt öffnet `send()` (unverbunden)
-die Einstellungen bzw. (verbunden) enthält die gesendete Nachricht „test
-fertig“. Enter-Variante: Vorher ins Feld klicken (es ist `readOnly`, aber
-fokussierbar) und dort Enter drücken – gleiches Ergebnis. Enter auf dem
-fokussierten Mikro-Knopf (Fokus liegt nach dem Antippen dort) beendet nur
-das Diktat und sendet nicht – das ist kein Finding. Danach Einstellungen
+Fake installieren, Klick, `__fire('start')`, Interim „test“. Der
+Senden-Knopf ist `disabled` (auch in „starting“ und „stopping“); ein Klick
+darauf bewirkt nichts (`calls` bleibt ['start']). Dann ins Feld klicken (es
+ist `readOnly`, aber fokussierbar) und Enter drücken → `calls` enthält
+'stop', sonst passiert noch nichts (Einstellungen NICHT geöffnet, keine neue
+Chat-Nachricht). Final „test fertig“ + `__fire('end')` → jetzt öffnet
+`send()` (unverbunden) die Einstellungen bzw. (verbunden) enthält die
+gesendete Nachricht „test fertig“; der Senden-Knopf ist wieder frei. Enter
+auf dem fokussierten Mikro-Knopf (Fokus liegt nach dem Antippen dort) beendet
+nur das Diktat und sendet nicht – das ist kein Finding. Danach Einstellungen
 schließen und den QA-Text aus dem Feld löschen.
 
 **C39 [OFFEN] Ohne Browser-Unterstützung kein Knopf.** Originale sichern
 (`window.__origSR` aus dem Vorspann, außerdem `window.__origWebkitSR =
 window.__origWebkitSR || window.webkitSpeechRecognition`), dann
 `window.SpeechRecognition = undefined; window.webkitSpeechRecognition =
-undefined;`, danach den Vergrößern-Knopf zweimal klicken (erzwingt ein
-Re-Render) → kein Mikro-Knopf, die Zeile hat drei Knöpfe (Archiv, Bild,
-Senden), C8c-Ausrichtung unverändert. Originale wiederherstellen und
-Vergrößern erneut zweimal klicken → der Knopf ist wieder da. Optional
-Firefox: dort fehlt der Knopf von Haus aus.
+undefined;`, danach ein Re-Render erzwingen (per nativem Setter ein Zeichen
+ins Feld setzen und wieder entfernen, jeweils mit `input`-Event) → kein
+Mikro-Knopf, die Zeile hat „+“, Feld und Senden, C8c-Ausrichtung
+unverändert. Originale wiederherstellen und erneut ein Re-Render erzwingen
+→ der Knopf ist wieder da. Optional Firefox: dort fehlt der Knopf von Haus
+aus.
 
 **C40 [MANUELL][NUTZER] Echtes Diktat auf dem Android-Handy (Chrome, einmal
 auch die installierte PWA).** Zu notieren: Erst-Dialog „Zulassen“ (ggf.
@@ -1260,11 +1271,26 @@ eine Sprechpause beendet den Abschnitt, die Tastatur geht nicht auf;
 erneutes Antippen direkt nach dem Ende – meldet es „belegt“, wie oft?;
 App-Wechsel während des Diktats → der Text bleibt stehen; Berechtigung
 ablehnen → Hinweis mit Freigabe-Weg; Flugmodus; Satzzeichen und
-Großschreibung, gesprochenes „Komma“; Senden während des Sprechens → kommt
-der vollständige Text an?; Feldbreite und Lesbarkeit der Knopfreihe. Nach
+Großschreibung, gesprochenes „Komma“; „Senden“ ist während des Sprechens
+gesperrt – nach dem Ende getippt, kommt der vollständige Text an?;
+Feldbreite und Lesbarkeit der Eingabezeile. Nach
 dem Update auf Chrome 157 wiederholen. In der Android-App (APK): die alte
 Version 1.0 zeigt keinen Mikro-Knopf (erwartet); ab Version 2.0 gelten die
 Fälle I0–I14 (v7.60, DECISIONS #140).
+
+**C41 [OFFEN] Mikrofon und Senden springen nicht (v7.63, DECISIONS #145).**
+Diktat-Vorspann (Fake). Lage beider Knöpfe:
+```js
+window.__x = () => ['button[data-dictation]', 'button[title="Senden"]'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left)).join('/');
+```
+`__x()` notieren: Feld leer; mit „QA-Test“ im Feld; nach dem Mikro-Klick
+(„starting“); nach `__fire('start')` und einem langen Interim, das das Feld
+mehrzeilig macht („listening“); nach mindestens 500 ms Warten und erneutem
+Klick
+(„stopping“); nach `__fire('end')`. Erwartet: sechsmal derselbe Wert; der
+Senden-Knopf ist in „starting“, „listening“ und „stopping“ `disabled`, davor
+und danach nicht. Aufräumen wie im Vorspann, zusätzlich `delete window.__x`.
+🟡, wenn ein Knopf seine waagerechte Stelle ändert.
 
 ## D. Manuelles Bearbeiten (WYSIWYG)
 
@@ -2818,8 +2844,8 @@ Die Brücke gilt erst als vorhanden, wenn ALLE Pflichtmethoden (`getInfo`,
 `window.__notizbuchAndroidSpeech` wird erst beim Start einer Sitzung
 installiert, `__bf` also erst NACH dem Mikro-Klick aufrufen.
 (a) Sichtbarkeit und Start: „QA-Test vorher“ ins Feld setzen, Fake
-installieren, Re-Render erzwingen (Vergrößern-Knopf zweimal klicken, wie in
-C39). Der Mikro-Knopf `button[data-dictation]` ist sichtbar. Klick →
+installieren, Re-Render erzwingen (ein Zeichen ins Feld setzen und wieder
+entfernen, wie in C39). Der Mikro-Knopf `button[data-dictation]` ist sichtbar. Klick →
 `__fakeCalls[0][0]` ist „start“, die sid passt auf `^[A-Za-z0-9_-]{1,64}$`,
 das Options-JSON enthält `"lang":"de-` (z. B. `de-DE`), `"partial":true` und
 `"provider":"auto"`; `data-dictation` ist „starting“ (die Brücke hat noch
@@ -3000,10 +3026,12 @@ Mikro-Knopf während des Zuhörens erneut antippen. Erwartet: Der Abschnitt ende
 („Wird abgeschlossen …“), das Endergebnis bleibt im Feld stehen, die letzten
 Wörter gehen nicht verloren.
 
-**I4 [MANUELL][NUTZER] Senden während des Diktats.** Diktat starten, einen
-Satz sprechen, noch während „Hört zu“ den Senden-Knopf antippen. Erwartet:
-Erst endet der Abschnitt, dann wird die Nachricht inklusive Endergebnis
-gesendet (der vollständige Satz kommt an).
+**I4 [MANUELL][NUTZER] Senden während des Diktats gesperrt (v7.63).** Diktat
+starten, einen Satz sprechen, noch während „Hört zu“ den Senden-Knopf
+antippen. Erwartet: Der Knopf ist blass und reagiert nicht, nichts wird
+gesendet, das Diktat läuft weiter. Nach dem Ende des Abschnitts ist „Senden“
+frei; erst der Tipp danach schickt die Nachricht, und der vollständige Satz
+kommt an.
 
 **I5 [MANUELL][NUTZER] App-Wechsel während des Diktats.** Diktat starten,
 sprechen, per Home-Taste oder Zuletzt-benutzt in eine andere App wechseln,
@@ -3077,13 +3105,13 @@ prüfen).
 3. Offene Dialoge/Editor schließen.
 4. Konservativ-Modus: Der QA-Chatverlauf (C1–C3, F1–F2) bleibt stehen –
    er ist die Nachvollziehbarkeit des Laufs; im Abschlussbericht
-   erwähnen. QA-Modus: Den Test-Chat am Ende per Archiv-Knopf
+   erwähnen. QA-Modus: Den Test-Chat am Ende über „+“ → „Chat archivieren“
    archivieren (räumt auf UND testet den Erfolgs-Pfad erneut).
 5. Wurde C16/C17 (globales Gedächtnis) ausgeführt: in den Einstellungen
    prüfen, dass KEIN QA-Testeintrag mehr im Abschnitt „Globales
    Gedächtnis“ steht (siehe Cleanup-Hinweis dort) – das Gedächtnis ist
    global und überlebt anders als QA-Notizbücher keinen Löschen-Knopf.
-6. Wurden C36–C39 (Diktat-Fake, auch C37b) ausgeführt: die Fake-Erkennung entfernen
+6. Wurden C36–C39 oder C41 (Diktat-Fake, auch C37b) ausgeführt: die Fake-Erkennung entfernen
    (`window.SpeechRecognition = window.__origSR`, falls in C39 gesichert
    auch `window.webkitSpeechRecognition = window.__origWebkitSR`), die
    Hilfsfunktionen löschen (`delete window.__recs, window.__rec,

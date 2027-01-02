@@ -30,9 +30,10 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
       1024×768 ragen „Link einfügen“ (57 px), „Textmarker“ (25 px) und
       „Schriftfarbe“ (16 px) rechts aus dem Fenster; bedienbar bleiben sie.
       `src/components/DocEditor.jsx`.
-- [ ] **Platzhalter im Chat-Eingabefeld bei 360 px abgeschnitten (🔵, E2E
-      C35).** Der Text braucht drei Zeilen, sichtbar sind zwei. Kürzerer Text
-      genügt; der Anfang „Notiz eintippen“ ist E2E-Selektor. `src/App.jsx`.
+- [x] **Platzhalter im Chat-Eingabefeld bei 360 px abgeschnitten (🔵, E2E
+      C35).** Erledigt in v7.63 (DECISIONS #145): kurzer Platzhalter
+      „Notiz eintippen …“ und ein Feld über die Breite eines gemeinsamen
+      Rahmens.
 
 ## Aus der v7.60-Runde (APK 2.0, 2026-10-17)
 
@@ -143,12 +144,14 @@ Begründung und Restrisiken; die Fälle I0–I14 stehen in `docs/TESTFAELLE.md`.
       Spezifikation). Enter löst dann den Knopf aus: das Diktat endet, es
       wird aber NICHT aufgeschoben gesendet; erst ein zweites Enter im Feld
       sendet. Das aufgeschobene Senden per Enter greift nur im fokussierten
-      (`readOnly`, aber fokussierbaren) Feld; der Senden-Knopf ist der
-      Hauptpfad (Testfall C38 beschreibt das). Optionale Produktentscheidung:
-      Enter auf dem Mikro-Knopf in `listening` als aufgeschobenes Senden
-      werten (`onKeyDown` am Knopf: `if (e.key === "Enter" && dictState ===
-      "listening") { e.preventDefault(); send(); }`). `src/App.jsx`
-      (`toggleDictation`, Mikro-Knopf, Enter-Handler der textarea).
+      (`readOnly`, aber fokussierbaren) Feld. Seit v7.63 ist „Senden“ während
+      des Diktats gesperrt (DECISIONS #145), Enter im Feld ist damit der
+      einzige Weg zum aufgeschobenen Senden (Testfall C38). Optionale
+      Produktentscheidung: Enter auf dem Mikro-Knopf in `listening` als
+      aufgeschobenes Senden werten (`onKeyDown` am Knopf: `if (e.key ===
+      "Enter" && dictState === "listening") { e.preventDefault(); send(); }`).
+      `src/App.jsx` (`toggleDictation`, Mikro-Knopf, Enter-Handler der
+      textarea).
 - [ ] **Diktat (🔵 Review): fehlender Pin-Test „Änderung VOR dem Endstück“.**
       `dictationStep` koppelt das Diktat NICHT ab, wenn der Nutzer Text VOR
       dem diktierten Endstück tippt oder ändert (das Endstück passt weiter

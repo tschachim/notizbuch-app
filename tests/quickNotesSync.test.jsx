@@ -189,8 +189,13 @@ async function setViaNativeSetter(el, text) {
 
 // v7.57.1-Nachbesserung (Review-Fund R2, DECISIONS #120): öffnet den
 // Bestätigen-Dialog und klickt "Archivieren" – zwei Klicks, siehe
-// SettingsDialog/App.jsx (Archive-Knopf mit Bestätigung).
+// SettingsDialog/App.jsx (Archivieren mit Bestätigungsleiste).
 async function archiveChatUi() {
+  // v7.63 (DECISIONS #145): "Chat archivieren" steckt im „+“-Menü.
+  const plusBtn = container.querySelector('button[title="Anhängen und mehr"]');
+  expect(plusBtn).toBeTruthy();
+  await act(async () => { plusBtn.click(); });
+  await settle(0);
   const openBtn = container.querySelector(
     'button[title="Chat archivieren: als Markdown im Daten-Repo ablegen und leeren"]'
   );

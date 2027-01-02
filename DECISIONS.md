@@ -19125,3 +19125,33 @@ aus `referenz-app.jsx` übernommen.
        wieder eine andere App ohne die Verbindung. versionCode 3 / 2.1, damit
        das APK als Update über die installierte 2.0 geht. Die Website bleibt
        unverändert bei v7.62.
+
+145. **v7.63: Die Chat-Eingabezeile ist EIN Rahmen.** Ersetzt #44 (Feld per
+     Knopf vergrößerbar) und den Layout-Teil von #139 (Mikrofon links vom
+     Feld).
+     - **Anlass.** Nutzer: „in der app sind jetzt drei knöpfe links neben dem
+       chat fenster, dadurch wird das chat fenster zu klein / schmal“. Aus drei
+       Entwürfen gewählt: „Alles im Rahmen“. Bei 360 px blieben 108 px Text.
+     - **Aufbau (alle Breiten gleich).** `[+]  Feld  [Mikrofon]  [Senden]`,
+       unten ausgerichtet, Knöpfe fest 40×40 px. „+“ öffnet ein Menü mit
+       „Bild oder Datei anhängen“ und „Chat archivieren“ (Muster
+       `NotebookMenu`, ohne eigene Pfeiltasten-Logik). Das Feld hat keinen
+       eigenen Rand, den Fokus zeigt der Rahmen; ein Tipp auf seine freie
+       Fläche führt ins Feld.
+     - **Das Feld wächst mit.** Ein unsichtbarer Zwilling mit demselben Text
+       gibt die Höhe vor (Deckel wie bisher der große Modus), das Feld liegt
+       absolut darüber. Kein Messen, kein ResizeObserver, und unabhängig von
+       `field-sizing`, das allein für Firefox nicht reicht. Feld und Zwilling
+       teilen sich ihre Maße in `COMPOSER_TEXT_CLASS`. Der Vergrößern-Knopf
+       entfällt.
+     - **Nicht beide in einer Grid-Zelle** (erster Entwurf): Im Review gemessen
+       behielt Chrome unter Windows bei manchen Texten einen 15 px breiten
+       Scrollbalken, brach schmaler um und blieb eine Zeile zu niedrig.
+     - **Senden steht immer an seinem Platz** und ist während eines Diktats
+       gesperrt. Das gewählte Bild zeigt es im leeren Feld nicht; davon wird
+       bewusst abgewichen, sonst spränge „Senden“ am Ende eines Diktats genau
+       unter den Finger, der noch auf dem Mikrofon liegt (Grund der Anordnung
+       in #139). Das aufgeschobene Senden per Enter im Feld bleibt. Am Handy
+       (Feld schreibgeschützt, keine Tastatur) sendet man damit erst nach dem
+       Ende des Diktats.
+     - `send()`, `dictation.js` und die Datenwege sind unverändert.
