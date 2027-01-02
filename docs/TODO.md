@@ -4,6 +4,26 @@ Sammelstelle für 🔵-Findings aus E2E-/Review-Läufen und bewusst
 vertagte Punkte aus DECISIONS.md. Erledigte Einträge werden mit
 Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
+## Aus den Häkchen-Runden (v7.65/v7.66, DECISIONS #147/#148)
+
+- [ ] **Falscher, harmloser Hinweis nach einer verlorenen Antwort.** Für
+      Häkchen in v7.66 erledigt (DECISIONS #148). Geht die Antwort eines
+      anderen Speicherns verloren (Chat, Editor, Umbenennen), gilt der eigene
+      Stand beim Nachladen weiter als fremd.
+- [ ] **Kurz ältere Anzeige, die sich selbst heilt.**
+- [ ] **`ghFetch` hat kein Zeitlimit.** Ein hängender Aufruf hält die
+      Schreib-Kette des Notizbuchs an. `src/lib/github.js`.
+- [ ] **Nach einem Netzfehler wartende Häkchen überleben ein Schließen der App
+      nicht.** Sie liegen nur im Speicher.
+- [ ] **Wiederherstellen während der Chat antwortet.** Ersetzt das Modell
+      denselben Abschnitt, überschreibt es den wiederhergestellten Stand; ebenso
+      ein beim Senden noch laufendes Editor-Speichern.
+- [ ] **Gescheiterter Import eines neuen Notizbuchs:** Es steht bis zum
+      nächsten Abgleich ohne Inhalt in der Liste; ein dort geöffneter Editor
+      speichert nicht.
+- [ ] **Repo-Wechsel während einer laufenden Chat-Antwort:** Der Chatverlauf
+      des alten Repos landet im neuen (nur gelesen, nicht geprüft).
+
 ## Aus der v7.62-Runde (Modelle und App-Umzug, DECISIONS #142/#143)
 
 - [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach Abmelden, Neuladen

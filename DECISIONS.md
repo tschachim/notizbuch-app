@@ -19222,4 +19222,32 @@ aus `referenz-app.jsx` übernommen.
        beim Neuladen oder Schließen verloren. Gleichlautende Punkte plus fremde
        Änderung an genau diesen kann den Zwilling treffen. Unverändert alt: Wer
        bei offenem Editor per Chat oder Umbenennen dasselbe Notizbuch ändert,
-       dessen Änderung überschreibt das Editor-Speichern.
+       dessen Änderung überschreibt das Editor-Speichern (erledigt in #148).
+
+148. **v7.66: Restfälle „still überschrieben“ nach #147.**
+     - **Häkchen während der Chat antwortet.** `send()` merkt sich die seither
+       gesetzten Häkchen je Notizbuch und wendet sie vor dem Speichern auf den
+       Text des Modells an (`applyTaskIntents`). Punkt nicht mehr zu finden:
+       es gilt das Modell. „Trotzdem übernehmen“ speichert weiter genau die
+       Vorschau.
+     - **Chat und fremde Änderung.** `foreignRev` vom Zeitpunkt, als der Text
+       ans Modell ging, ist `since` für `writeNotebook`. Bewusst streng: Auch
+       ein harmloses Anhängen wird dann nicht gespeichert (neu senden).
+     - **Eigener Stand nach verlorener PUT-Antwort** zählt nicht als fremd
+       (`adoptRemote`): der bestätigte Text, auch mit den ersten k wartenden
+       Häkchen. Nur „alle wartenden“ reicht nicht, gespeichert wird einzeln.
+     - **Offener Editor.** Er ist an Notizbuch, Repo (`writeGen`), `foreignRev`
+       und `ownRev` beim Öffnen gebunden. Wurde er geöffnet, bevor es einen
+       bestätigten Stand gab (erster Verbindungsaufbau gescheitert), schreibt
+       er nach dem Verbinden nichts; ohne Verbindung bleibt alles lokal wie
+       bisher. `ownRev` zählt eigene Commits, die keine Häkchen sind: Hinweis
+       beim ersten Speichern, das zweite gilt. Nach einem Wechsel auf ein
+       anderes Repo schreibt er nichts mehr (auch keine Bilder). Er speichert
+       in das Notizbuch, mit dem er geöffnet wurde, auch wenn ein Neuverbinden
+       inzwischen ein anderes aktiv gesetzt hat.
+     - **Kleinkram.** `createNotebook` trägt nach einem Repo-Wechsel nichts in
+       die neue Liste ein; `connect()` leitet nur aus einem vorhandenen
+       bestätigten Stand ab (ein währenddessen gelöschtes Notizbuch steht dann
+       bis zum nächsten Abgleich wieder mit Text in der Liste).
+     - **Restrisiken.** Wiederherstellen oder ein noch laufendes Editor-
+       Speichern während der Chat-Antwort kann das Modell noch überschreiben.

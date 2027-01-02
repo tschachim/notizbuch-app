@@ -1142,7 +1142,7 @@ window.SpeechRecognition = class { constructor(){ this.calls=[]; window.__recs.p
 window.__rec = () => window.__recs[window.__recs.length - 1];
 window.__fire = (n, ev) => { const h = window.__rec()['on' + n]; if (h) h(ev || {}); };
 window.__res = (...parts) => ({ resultIndex: 0, results: parts.map(([t, f]) => Object.assign([{ transcript: t, confidence: 0 }], { isFinal: !!f })) });
-window.__tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+window.__tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 ```
 Selektoren: Feld `textarea[placeholder^="Notiz eintippen"]`, Knopf
 `button[data-dictation]` (aria-label „Diktieren“), Hinweis
@@ -1447,11 +1447,15 @@ ein Speicher im Elternfenster (Lesen, Auflisten, PUT mit rund 1 s Verzögerung
 und SHA-Prüfung): Die echte Verbindung wird weder gelesen noch überschrieben,
 es geht nichts hinaus. Auf der live deployten App ausführen:
 ```js
+// EIN Kanal je Pause, am Ende geschlossen: ein neuer Kanal je Runde belegte
+// in drei Minuten fast 6 GB Arbeitsspeicher.
 window.__pause = async (ms) => {
+  const c = new MessageChannel();
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+    await new Promise((r) => { c.port1.onmessage = () => r(); c.port2.postMessage(0); });
   }
+  c.port1.close();
 };
 window.__warte = async (fn) => {
   const t0 = Date.now();
@@ -2942,7 +2946,7 @@ window.NotizbuchAndroid = {
   openSettings: (t) => window.__fakeCalls.push(["settings", t]),
 };
 window.__bf = (type, x) => window.__notizbuchAndroidSpeech(JSON.stringify({ v: 1, sid: window.__lastSid, type, ...(x || {}) }));
-window.__tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+window.__tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 ```
 Die Brücke gilt erst als vorhanden, wenn ALLE Pflichtmethoden (`getInfo`,
 `speechStart`, `speechStop`, `speechAbort`) da sind; der Verteiler
@@ -3006,7 +3010,7 @@ window.__warte = async (fn) => {
   const t0 = Date.now();
   while (Date.now() - t0 < 30000) {
     try { if (fn()) return true; } catch (e) {}
-    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
   }
   return false;
 };

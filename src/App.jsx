@@ -59,7 +59,7 @@ import QuickNotes from "./components/QuickNotes.jsx";
 
 // Einzige Stelle für den Versions-Bump: Kopfzeile und Diagnose der
 // Spracheingabe zeigen diese Konstante (tests/androidSpeech.test.js).
-const APP_VERSION = "v7.65";
+const APP_VERSION = "v7.66";
 
 /* Geräte-lokale UI-Einstellungen (Spaltenbreiten, Schnellnotizen) */
 const LAYOUT_KEY = "notizbuch:layout";
@@ -1146,7 +1146,16 @@ export default function NotizbuchApp() {
   // dem sein Text beruht: Ein Häkchen-Konflikt kann fremde Änderungen samt
   // frischer SHA laden, die sonst still überschrieben würden.
   const foreignRev = useRef({});
-  const editBase = useRef(null); // { rev }: foreignRev beim Öffnen des Editors
+  // v7.66 (DECISIONS #148): eigene Commits, die KEINE Häkchen sind (Chat,
+  // Editor, Umbenennen, Wiederherstellen, Import). Nur der Editor vergleicht
+  // damit: Sein Volltext würde sie sonst still ersetzen.
+  const ownRev = useRef({});
+  // Worauf der Text des offenen Editors beruht: Notizbuch, Repo (writeGen),
+  // foreignRev und ownRev beim Öffnen und ob es da einen bestätigten Stand gab.
+  const editBase = useRef(null);
+  // Häkchen, die gesetzt wurden, während das Modell antwortet:
+  // nbId -> [Absicht]; null = es läuft kein Senden.
+  const turnTasks = useRef(null);
   const memoryRef = useRef(""); // aktueller Gedächtnis-Text, siehe MEMORY_PATH
   const memorySha = useRef(null); // Content-SHA von data/memory.md, null = noch nicht angelegt
   const knowledgeIndex = useRef({}); // nbId -> [{ name, path, extractPath }]
@@ -1269,10 +1278,18 @@ export default function NotizbuchApp() {
     deriveDoc(nbId);
   }, [deriveDoc]);
 
-  // Wie setConfirmed, für einen GELESENEN Stand (anderes Gerät möglich).
+  // Wie setConfirmed, für einen GELESENEN Stand (anderes Gerät möglich). Nicht
+  // fremd ist der eigene: der bestätigte, auch mit den ersten k wartenden
+  // Häkchen – nach einer verlorenen PUT-Antwort steht er so schon im Repo
+  // (gespeichert wird einzeln).
   const adoptRemote = useCallback((nbId, text, sha) => {
     const before = confirmedDocs.current[nbId];
-    if (before !== undefined && before !== text) foreignRev.current[nbId] = (foreignRev.current[nbId] || 0) + 1;
+    if (before !== undefined) {
+      let own = before;
+      const known = own === text || (pendingTasks.current[nbId] || [])
+        .some((task) => (own = applyTaskIntents(own, [task])) === text);
+      if (!known) foreignRev.current[nbId] = (foreignRev.current[nbId] || 0) + 1;
+    }
     setConfirmed(nbId, text, sha);
   }, [setConfirmed]);
 
@@ -1436,6 +1453,7 @@ export default function NotizbuchApp() {
       const replaced = (pendingTasks.current[nbId] || [])
         .filter((t) => base !== undefined && applyTaskIntent(base, t) !== null);
       const result = await putNotebook(cfg, nbId, newText, message, replaced, gen);
+      if (result === "ok") ownRev.current[nbId] = (ownRev.current[nbId] || 0) + 1;
       if (result === "conflict" || result === "missing" || result === "unreadable") conflictBanner(nbId);
       return result === "ok";
     });
@@ -1670,7 +1688,9 @@ export default function NotizbuchApp() {
       for (const id of Object.keys(cache)) {
         // Wurde während des Ladens gespeichert, ist der gelesene Stand
         // womöglich älter als der bestätigte.
-        if (sameRepo && docShas.current[id] !== shasBefore[id]) deriveDoc(id);
+        // Ohne bestätigten Stand (währenddessen vergessen) gibt es nichts
+        // abzuleiten – dann gilt das Gelesene.
+        if (sameRepo && confirmedDocs.current[id] !== undefined && docShas.current[id] !== shasBefore[id]) deriveDoc(id);
         else adoptRemote(id, cache[id], shas[id]);
       }
       setDoc(docCache.current[active]);
@@ -2075,6 +2095,11 @@ export default function NotizbuchApp() {
   // die Schleife ab (Konflikt-Banner), statt eine potenziell destruktive
   // Überraschung zu committen.
   //
+  // v7.66 (DECISIONS #148), nur im Normalpfad: "opts.sentRev" ist foreignRev
+  // zu dem Zeitpunkt, als der Text ans Modell ging (Fremdes seither = nicht
+  // speichern); "opts.lateTasks" sind die seither gesetzten Häkchen, sie gehen
+  // dem Inhalt des Modells vor.
+  //
   // Rückgabe { changed, conflict, notApplied2, infos2 }: "notApplied2"/
   // "infos2" sind IMMER frisch aus den TATSÄCHLICH committeten (bzw. beim
   // No-op unveränderten) Ergebnissen dieser Funktion gebildet - anders als
@@ -2140,11 +2165,14 @@ export default function NotizbuchApp() {
         }
         // Wie v7.53 (Z. 1710-1724): dokumentweite Selbstheilung NACH dem
         // Anwenden, VOR dem Commit.
-        const applied = linkifyFilePaths(renumberCitations(text));
+        // v7.66: VOR dem Neunummerieren, damit der Inhalt des Punktes noch
+        // so lautet wie beim Klick. Nicht mehr zu finden → Text des Modells.
+        const ticked = applyTaskIntents(text, opts.lateTasks && opts.lateTasks[g.nbId]);
+        const applied = linkifyFilePaths(renumberCitations(ticked));
         if (applied === base) return "unchanged";
         const toCommit = stripInboxPlaceholder(applied);
         return (await commit(cfg, toCommit, commitMsg)) ? "saved" : "conflict"; // Banner setzt commit()
-      });
+      }, opts.sentRev ? opts.sentRev[g.nbId] || 0 : undefined);
       if (outcome === "saved") changed.push({ id: g.nbId, name: g.name, ops: g.finalOps });
       else if (outcome !== "unchanged") { conflict = true; break; }
     }
@@ -2475,13 +2503,17 @@ export default function NotizbuchApp() {
   // der Anschluss an den aktuellen App-Zustand. Wirft bei jedem Fehler
   // (nicht verbunden, Upload fehlgeschlagen) – DocEditor zeigt die Meldung
   // in seiner bestehenden Fehleranzeige.
-  const addEditorImage = (file) =>
-    uploadEditorImage(file, {
+  const addEditorImage = async (file) => {
+    // v7.66: wer nicht speichern darf, legt auch kein Bild ab
+    const blocked = editorBlockReason(connectedRef.current);
+    if (blocked) throw new Error(blocked + " Bitte den Editor mit „Abbrechen“ schließen.");
+    return uploadEditorImage(file, {
       connected,
       cfg: settingsRef.current,
       imgIndex: imgIndex.current,
       setImgMap,
     });
+  };
 
   const handlePaste = (e) => {
     const items = e.clipboardData && e.clipboardData.items;
@@ -2562,6 +2594,10 @@ export default function NotizbuchApp() {
       }
 
       const nbCtx = await buildNbCtx();
+      // v7.66 (DECISIONS #148): Diesen Stand kennt das Modell. Ab hier zählen
+      // Häkchen und fremde Änderungen als "später".
+      const sentRev = { ...foreignRev.current };
+      turnTasks.current = {};
       // v7.55 (B2, In-Turn-Retry, DECISIONS #113): "let" statt "const" – der
       // In-Turn-Retry weiter unten ersetzt res bei Erfolg vollständig durch
       // das Retry-Ergebnis (res.retryWith()).
@@ -2828,7 +2864,8 @@ export default function NotizbuchApp() {
       }
 
       const groupResult = plan
-        ? await commitPlannedGroups(cfg, plan.groups, res.commit || "Aktualisierung", { requireIdenticalBase: false })
+        ? await commitPlannedGroups(cfg, plan.groups, res.commit || "Aktualisierung",
+          { requireIdenticalBase: false, sentRev, lateTasks: turnTasks.current })
         : { changed: [], conflict: false, notApplied2: [], infos2: [] };
       const changed = groupResult.changed; // { id, name, ops }[]
       for (const na of groupResult.notApplied2) notApplied.push(na);
@@ -3020,6 +3057,7 @@ export default function NotizbuchApp() {
       };
       setChat([...cleaned, aMsg].slice(-80));
     } finally {
+      turnTasks.current = null;
       setBusy(false);
     }
   };
@@ -3454,7 +3492,16 @@ export default function NotizbuchApp() {
     setNbError(null);
     try {
       const init = initialDocFor(name);
+      const gen = writeGen.current;
       const put = await ghPutFile(settingsRef.current, path, utf8ToB64(init), "Notizbuch „" + name + "“ angelegt");
+      // v7.66 (DECISIONS #148): Repo während des PUT gewechselt – die Liste
+      // gehört jetzt dem neuen Repo.
+      if (gen !== writeGen.current) {
+        setShowNewNb(false);
+        setNewNbName("");
+        setBanner({ kind: "warn", text: "Das Notizbuch „" + name + "“ wurde noch im vorherigen Repo angelegt." });
+        return;
+      }
       setConfirmed(id, init, put.sha);
       const nbs = [...notebooksRef.current, { id, path, name }];
       setNotebooks(nbs);
@@ -3690,6 +3737,8 @@ export default function NotizbuchApp() {
     if (connected && settingsRef.current) {
       const task = { ...intent, msg: taskCommitMessage(intent.content, intent.checked) };
       pendingTasks.current[nbId] = [...(pendingTasks.current[nbId] || []), task];
+      const late = turnTasks.current;
+      if (late) late[nbId] = [...(late[nbId] || []), task];
       deriveDoc(nbId);
       saveTasks(nbId);
     } else {
@@ -4117,15 +4166,48 @@ export default function NotizbuchApp() {
 
   /* ---------- Manuelles Bearbeiten (WYSIWYG) ---------- */
   const startEdit = () => {
-    editBase.current = { rev: foreignRev.current[activeNbRef.current] || 0 };
+    const nbId = activeNbRef.current;
+    editBase.current = {
+      nbId, gen: writeGen.current, rev: foreignRev.current[nbId] || 0, own: ownRev.current[nbId] || 0,
+      // false: nie geladen – der Editor zeigt dann nur den Ersatztext
+      loaded: confirmedDocs.current[nbId] !== undefined,
+    };
     setEditing(true);
   };
   const cancelEdit = () => setEditing(false);
+  // v7.66 (DECISIONS #148): Warum der offene Editor nicht ins Repo schreiben
+  // darf (null: er darf). Sein Text würde das echte Notizbuch bzw. das
+  // gleichnamige eines anderen Repos überschreiben. "online": Ohne Verbindung
+  // bleibt ein ohne Stand geöffneter Editor wie bisher lokal.
+  const editorBlockReason = (online) => {
+    const edit = editBase.current;
+    if (!edit) return null;
+    if (online && !edit.loaded) {
+      return "Der Editor wurde geöffnet, bevor der Stand dieses Notizbuchs aus dem Repo geladen war, und speichert deshalb nicht.";
+    }
+    if (edit.gen !== writeGen.current) {
+      return "Der Editor wurde vor dem Wechsel auf ein anderes Repo geöffnet und speichert deshalb nicht mehr.";
+    }
+    return null;
+  };
+  const warnIfEditorBlocked = (online) => {
+    const blocked = editorBlockReason(online);
+    if (blocked) {
+      setBanner({
+        kind: "warn",
+        text: blocked + " Kopiere deinen Text bei Bedarf und schließe den Editor mit „Abbrechen“.",
+      });
+    }
+    return !!blocked;
+  };
   // Bekommt das fertige Markdown aus dem WYSIWYG-Editor.
   const saveEdit = async (md) => {
     if (busy) return; // keine parallelen Prüf-/Sendeläufe
-    const oldDoc = doc;
-    const nbId = activeNbRef.current;
+    if (warnIfEditorBlocked(!!(connected && settingsRef.current))) return;
+    // Gespeichert wird in das Notizbuch, mit dem der Editor geöffnet wurde.
+    const edit = editBase.current;
+    const nbId = edit.nbId;
+    const oldDoc = nbId === activeNbRef.current ? doc : docCache.current[nbId];
     setSavingEdit(true);
     let cleaned;
     let conflict = false;
@@ -4171,11 +4253,31 @@ export default function NotizbuchApp() {
         // die manuelle Bearbeitung überschreibt den Phase-1-"before"-Stand
         // eines noch offenen verworfenen Turns für DIESES Notizbuch.
         if (rejectedTurnRef.current) setRejectedTurn(null);
-        if (connected && settingsRef.current) {
-          const ok = await writeNotebook(nbId,
-            (commit) => commit(settingsRef.current, cleaned, "Manuelle Bearbeitung"), editBase.current.rev);
+        // connectedRef: die Verbindung kann während der Titel-Auflösung oben
+        // erst zustande gekommen sein.
+        if (connectedRef.current && settingsRef.current) {
+          // auch: Repo-Wechsel während der Titel-Auflösung
+          if (warnIfEditorBlocked(true)) return;
+          const ok = await writeNotebook(nbId, (commit) => {
+            if ((ownRev.current[nbId] || 0) !== edit.own) {
+              const nb = notebooksRef.current.find((n) => n.id === nbId);
+              setBanner({
+                kind: "warn",
+                text: "Das Notizbuch „" + (nb ? nb.name : nbId) + "“ wurde geändert, während der Editor offen war " +
+                  "(z. B. durch den Chat). Dein Text wurde noch NICHT gespeichert – " +
+                  "erneutes Speichern ersetzt diese Änderung.",
+              });
+              return false;
+            }
+            return commit(settingsRef.current, cleaned, "Manuelle Bearbeitung");
+          }, edit.rev);
+          // Wechsel, während der Auftrag wartete oder lief
+          if (!ok && warnIfEditorBlocked(true)) return;
           // Nach dem Hinweis gilt ein erneutes Speichern als gewollt.
-          if (!ok) editBase.current.rev = foreignRev.current[nbId] || 0;
+          if (!ok) {
+            edit.rev = foreignRev.current[nbId] || 0;
+            edit.own = ownRev.current[nbId] || 0;
+          }
           conflict = !ok;
         } else {
           docCache.current[nbId] = cleaned;
@@ -4187,7 +4289,8 @@ export default function NotizbuchApp() {
     }
     if (conflict) return;
     setEditing(false);
-    if (cleaned !== oldDoc) requestFeedback(oldDoc, cleaned); // bewusst nicht awaited
+    // bewusst nicht awaited; die Rückfrage nennt das aktive Notizbuch
+    if (cleaned !== oldDoc && nbId === activeNbRef.current) requestFeedback(oldDoc, cleaned);
   };
 
   /* ---------- Historie (echte Git-Commits) ---------- */

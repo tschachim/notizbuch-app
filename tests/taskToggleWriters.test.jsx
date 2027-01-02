@@ -19,7 +19,10 @@ vi.mock("../src/lib/github.js", async (importOriginal) => {
   const repo = (cfg) => (cfg.repo === "notizbuch-data-qa" ? fake.files : fake.andere);
   return {
     ...orig,
-    ghCheckRepo: async () => true,
+    ghCheckRepo: async () => {
+      if (fake.offline) throw new Error("Failed to fetch");
+      return true;
+    },
     // "ref" liest einen alten Stand. fake.leseVerzug verzögert nur das Lesen der
     // Wurzel-Datei; geliefert wird der Stand beim AUFRUF (wie bei GitHub).
     ghGetFile: async (cfg, path, ref) => {
@@ -29,9 +32,12 @@ vi.mock("../src/lib/github.js", async (importOriginal) => {
       return antwort;
     },
     ghGetBlob: async () => null,
-    ghListDir: async (cfg, dir) => [...repo(cfg).keys()]
-      .filter((p) => (dir === "" ? !p.includes("/") : p.startsWith(dir + "/")))
-      .map((p) => ({ name: p.split("/").pop(), path: p, sha: repo(cfg).get(p).sha })),
+    ghListDir: async (cfg, dir) => {
+      if (dir === "bilder" && fake.bilderVerzug) await warte(fake.bilderVerzug);
+      return [...repo(cfg).keys()]
+        .filter((p) => (dir === "" ? !p.includes("/") : p.startsWith(dir + "/")))
+        .map((p) => ({ name: p.split("/").pop(), path: p, sha: repo(cfg).get(p).sha }));
+    },
     ghPutFile: (cfg, path, b64, msg, sha) => {
       const lauf = fake.kette.then(async () => {
         const doc = path.endsWith(".md");
@@ -67,13 +73,25 @@ vi.mock("../src/lib/github.js", async (importOriginal) => {
 
 vi.mock("../src/lib/anthropic.js", async (importOriginal) => ({
   ...(await importOriginal()),
-  callClaude: async () => fake.antwort,
+  // fake.denkzeit: so lange "antwortet" das Modell
+  callClaude: async () => {
+    const antwort = fake.antwort;
+    if (fake.denkzeit) await new Promise((r) => setTimeout(r, fake.denkzeit));
+    return antwort;
+  },
 }));
 
 vi.mock("../src/components/DocEditor.jsx", async (importOriginal) => ({
   ...(await importOriginal()),
-  default: ({ initialDoc, onSave }) =>
-    createElement("button", { "data-testid": "editor-speichern", onClick: () => onSave(fake.editor(initialDoc)) }, "sp"),
+  default: ({ initialDoc, onSave, onAddImage, onCancel }) =>
+    createElement("div", null,
+      createElement("button", { "data-testid": "editor-abbrechen", onClick: onCancel }, "ab"),
+      createElement("button", { "data-testid": "editor-speichern", onClick: () => onSave(fake.editor(initialDoc)) }, "sp"),
+      createElement("button", {
+        "data-testid": "editor-bild",
+        onClick: () => onAddImage(new File(["x"], "x.png", { type: "image/png" }))
+          .catch((e) => { fake.bildFehler = e.message; }),
+      }, "bild")),
 }));
 
 import App from "../src/App.jsx";
@@ -112,6 +130,33 @@ const abgleich = async () => {
   await settle(100);
 };
 
+const wechsle = async () => {
+  await druecke($('button[title="Einstellungen"]'));
+  await tippe($("#settings-repo"), "anderes-repo");
+  await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.includes("Speichern & Verbinden")));
+};
+const ZWEITES = "notizbuecher/zwei.md";
+const oeffneZweites = async (text = "# Zweites\n\n- [ ] Punkt\n") => {
+  fake.files.set(ZWEITES, { text, sha: "z0" });
+  await abgleich();
+  await druecke($('button[title="Notizbuch wählen"]'));
+  await druecke($('[role="option"][title="Zweites"]'));
+};
+const waehle = async (name) => {
+  await druecke($('button[title="Notizbuch wählen"]'));
+  await druecke($('[role="option"][title="' + name + '"]'));
+};
+const loescheZweites = async () => {
+  await druecke($('button[title="Notizbuch wählen"]'));
+  await druecke($('[title="⚙ Notizbücher verwalten …"]'));
+  const loeschen = [...container.querySelectorAll('button[title="Löschen"]')];
+  await druecke(loeschen[loeschen.length - 1]);
+  await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.trim() === "Löschen"));
+};
+const bearbeiten = () => druecke($('button[title="Selbst bearbeiten"]'));
+const editorSpeichern = () => druecke($('[data-testid="editor-speichern"]'));
+const eingabe = () => $('textarea[placeholder^="Notiz eintippen"]').value;
+
 beforeEach(async () => {
   vi.useFakeTimers();
   Element.prototype.scrollIntoView = () => {};
@@ -119,6 +164,7 @@ beforeEach(async () => {
     files: new Map([[PFAD, { text: DOC, sha: "sha0" }]]),
     andere: new Map([[PFAD, { text: DOC, sha: "andere0" }]]),
     seq: 0, commits: [], netzfehler: 0, antwortVerloren: 0, leseVerzug: 0, kette: Promise.resolve(),
+    denkzeit: 0, bilderVerzug: 0, bildFehler: null, offline: false,
     versionen: { alt: { text: DOC + "Alter Stand\n", sha: "alt" } },
     antwort: { reply: "OK", ops: [] },
     editor: (d) => d + "\nAus dem Editor\n",
@@ -314,12 +360,6 @@ describe("Häkchen hin und zurück, gleichlautende Punkte", () => {
 });
 
 describe("Repo-Wechsel mit wartendem Häkchen", () => {
-  const wechsle = async () => {
-    await druecke($('button[title="Einstellungen"]'));
-    await tippe($("#settings-repo"), "anderes-repo");
-    await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.includes("Speichern & Verbinden")));
-  };
-
   it("nach Netzfehler liegen gebliebenes Häkchen landet nicht im neuen Repo", async () => {
     await settle(16000);
     fake.netzfehler = 1;
@@ -407,14 +447,6 @@ describe("Häkchen während des Lesens gespeichert", () => {
 });
 
 describe("Häkchen und Notizbuch löschen", () => {
-  const ZWEITES = "notizbuecher/zwei.md";
-  const oeffneZweites = async () => {
-    fake.files.set(ZWEITES, { text: "# Zweites\n\n- [ ] Punkt\n", sha: "z0" });
-    await abgleich();
-    await druecke($('button[title="Notizbuch wählen"]'));
-    await druecke($('[role="option"][title="Zweites"]'));
-  };
-
   it("Löschen wartet auf den laufenden Häkchen-Commit", async () => {
     await oeffneZweites();
     await klick(0);
@@ -440,5 +472,364 @@ describe("Häkchen und Notizbuch löschen", () => {
     await settle(5000);
     expect(fake.files.has(ZWEITES)).toBe(false);
     expect(container.textContent).toContain(KONFLIKT);
+  });
+});
+
+// v7.66 (DECISIONS #148): die restlichen Wege derselben Klasse.
+const ersetzen = (zeilen) => ({
+  reply: "Neu gefasst.", commit: "Liste neu",
+  ops: [{ type: "replace_section", heading: "Liste", content: zeilen.join("\n") }],
+});
+const MIT_VIER = ["- [ ] Eins", "- [ ] Zwei", "- [ ] Drei", "- [ ] Vier"];
+const ANHAENGEN = {
+  reply: "Ergänzt.", commit: "Vier ergänzt",
+  ops: [{ type: "append_to_section", heading: "Liste", content: "- [ ] Vier" }],
+};
+const EDITOR_HINWEIS = "während der Editor offen war";
+const REPO_HINWEIS = "vor dem Wechsel auf ein anderes Repo geöffnet";
+const STAND_HINWEIS = "bevor der Stand dieses Notizbuchs aus dem Repo geladen war";
+
+describe("Häkchen, während der Chat antwortet", () => {
+  const frage = async (antwort) => {
+    fake.antwort = antwort;
+    fake.denkzeit = 3000;
+    await chat("Bitte");
+  };
+
+  it("ersetzt das Modell den Abschnitt, gewinnt das später gesetzte Häkchen", async () => {
+    await frage(ersetzen(MIT_VIER));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toContain("- [x] Eins\n- [ ] Zwei\n- [ ] Drei\n- [ ] Vier");
+    expect(meldungen()).toEqual(["Erledigt: Eins", "Liste neu"]);
+    expect(angezeigt()).toEqual([true, false, false, false]);
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("auch das Entfernen eines Häkchens", async () => {
+    await klick(0);
+    await settle(2000);
+    await frage(ersetzen(["- [x] Eins", "- [ ] Zwei", "- [ ] Drei", "- [ ] Vier"]));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toContain("- [ ] Eins");
+    expect(datei()).toContain("- [ ] Vier");
+    expect(angezeigt()).toEqual([false, false, false, false]);
+  });
+
+  it("umformulierter Punkt: es gilt der Text des Modells, ohne Hinweis", async () => {
+    await frage(ersetzen(["- [ ] Erstens", "- [ ] Zwei", "- [ ] Drei"]));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toContain("- [ ] Erstens\n- [ ] Zwei\n- [ ] Drei");
+    expect(datei()).not.toContain("[x]");
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("vom Modell gelöschter Punkt bleibt gelöscht", async () => {
+    await frage(ersetzen(["- [ ] Zwei", "- [ ] Drei"]));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toBe("# Wissensbasis\n\n## Liste\n\n- [ ] Zwei\n- [ ] Drei\n");
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("ein VOR dem Senden gesetztes Häkchen darf der Chat wieder entfernen", async () => {
+    await frage(ersetzen(MIT_VIER));
+    await klick(0); // zählt nur für diesen Lauf
+    await settle(8000);
+    await frage(ersetzen(MIT_VIER));
+    await settle(8000);
+    expect(datei()).toContain("- [ ] Eins");
+  });
+
+  it("der Chat hakt selbst einen Punkt ab", async () => {
+    await frage(ersetzen(["- [ ] Eins", "- [x] Zwei", "- [ ] Drei"]));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toContain("- [x] Eins\n- [x] Zwei\n- [ ] Drei");
+    expect(angezeigt()).toEqual([true, true, false]);
+  });
+
+  it("ohne Häkchen und ohne fremde Änderung: genau der Text des Modells", async () => {
+    await frage(ersetzen(MIT_VIER));
+    await settle(8000);
+    expect(datei()).toBe("# Wissensbasis\n\n## Liste\n\n" + MIT_VIER.join("\n") + "\n");
+    expect(meldungen()).toEqual(["Liste neu"]);
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("über zwei Notizbücher mit eigenem Häkchen: beide gespeichert, kein Hinweis", async () => {
+    await oeffneZweites("# Zweites\n\n## Liste\n\n- [ ] Punkt\n");
+    await waehle("Wissensbasis");
+    await frage({
+      reply: "Beides ergänzt.", commit: "Zweimal ergänzt",
+      ops: [...ANHAENGEN.ops, { type: "append_to_section", heading: "Liste", notebook: "Zweites", content: "- [ ] Fünf" }],
+    });
+    await klick(0);
+    await settle(10000);
+    expect(datei()).toContain("- [x] Eins");
+    expect(datei()).toContain("- [ ] Vier");
+    expect(datei(ZWEITES)).toContain("- [ ] Fünf");
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+});
+
+describe("Chat und fremde Änderung, die ein Häkchen-Konflikt lädt", () => {
+  it("nichts überschrieben, Hinweis, Eingabe bleibt; erneutes Senden gilt", async () => {
+    fake.antwort = ersetzen(MIT_VIER);
+    fake.denkzeit = 3000;
+    await chat("Vier bitte");
+    fremd(DOC.replace("- [ ] Drei", "- [ ] Drei\n- [ ] Vom Handy"));
+    await klick(0);
+    await settle(8000);
+    expect(datei()).toContain("- [x] Eins");
+    expect(datei()).toContain("Vom Handy");
+    expect(datei()).not.toContain("Vier");
+    expect(meldungen()).toEqual(["Erledigt: Eins"]);
+    expect(container.textContent).toContain(KONFLIKT);
+    expect(eingabe()).toBe("Vier bitte");
+    await druecke($('button[title="Senden"]'));
+    await settle(8000);
+    expect(datei()).toContain("Vier");
+  });
+});
+
+describe("offener Editor und eigene Commits", () => {
+  it("Chat speichert dazwischen: Hinweis beim ersten Speichern, das zweite gilt", async () => {
+    await bearbeiten();
+    fake.antwort = ANHAENGEN;
+    await chat("Vier bitte");
+    await settle(3000);
+    await editorSpeichern();
+    await settle(3000);
+    expect(datei()).toContain("- [ ] Vier");
+    expect(datei()).not.toContain("Aus dem Editor");
+    expect(container.textContent).toContain(EDITOR_HINWEIS);
+    await editorSpeichern();
+    await settle(5000);
+    expect(datei()).toContain("Aus dem Editor");
+  });
+
+  it("Umbenennen läuft noch, während der Editor aufgeht", async () => {
+    await druecke($('button[title="Notizbuch wählen"]'));
+    await druecke($('[title="⚙ Notizbücher verwalten …"]'));
+    await druecke($('button[title="Umbenennen"]'));
+    await tippe($("form input"), "Neuer Name");
+    await druecke($('button[type="submit"][title="Umbenennen"]'));
+    await bearbeiten(); // noch mit dem alten Titel
+    await editorSpeichern();
+    await settle(5000);
+    expect(datei().split("\n")[0]).toBe("# Neuer Name");
+    expect(datei()).not.toContain("Aus dem Editor");
+    expect(container.textContent).toContain(EDITOR_HINWEIS);
+  });
+
+  it("nach dem eigenen Speichern warnt der Editor nicht", async () => {
+    await bearbeiten();
+    await editorSpeichern();
+    await settle(5000);
+    await bearbeiten();
+    await editorSpeichern();
+    await settle(5000);
+    expect(meldungen()).toEqual(["Manuelle Bearbeitung", "Manuelle Bearbeitung"]);
+    expect(container.textContent).not.toContain(EDITOR_HINWEIS);
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("speichert in sein Notizbuch, auch wenn ein Neuverbinden ein anderes aktiv setzt", async () => {
+    await oeffneZweites();
+    await waehle("Wissensbasis");
+    await settle(5000); // state.json gespeichert
+    await bearbeiten();
+    fake.files.set("data/state.json", { text: JSON.stringify({ active: "zwei" }), sha: "vomHandy" });
+    await druecke($('button[title="Einstellungen"]'));
+    await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.includes("Speichern & Verbinden")));
+    await settle(2000);
+    expect(container.textContent).toContain("Punkt"); // jetzt ist „Zweites“ aktiv
+    await editorSpeichern();
+    await settle(5000);
+    expect(datei()).toContain("Aus dem Editor");
+    expect(datei(ZWEITES)).toBe("# Zweites\n\n- [ ] Punkt\n");
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("ein Chat in ein anderes Notizbuch löst keinen Hinweis aus", async () => {
+    await oeffneZweites("# Zweites\n\n## Liste\n\n- [ ] Punkt\n");
+    await waehle("Wissensbasis");
+    await bearbeiten();
+    fake.antwort = { ...ANHAENGEN, ops: [{ ...ANHAENGEN.ops[0], notebook: "Zweites" }] };
+    await chat("Vier ins Zweite");
+    await settle(3000);
+    await editorSpeichern();
+    await settle(5000);
+    expect(datei()).toContain("Aus dem Editor");
+    expect(container.textContent).not.toContain(EDITOR_HINWEIS);
+  });
+});
+
+describe("offener Editor und Repo-Wechsel", () => {
+  const nichtsImNeuen = () => {
+    expect(fake.commits.filter((c) => c.repo !== "notizbuch-data-qa")).toEqual([]);
+    expect(fake.andere.get(PFAD).text).toBe(DOC);
+  };
+
+  it("speichert nicht ins neue Repo und sagt es; nach „Abbrechen“ normal weiter", async () => {
+    await bearbeiten();
+    await wechsle();
+    await settle(2000);
+    await editorSpeichern();
+    await settle(5000);
+    nichtsImNeuen();
+    expect(container.textContent).toContain(REPO_HINWEIS);
+    expect($('[data-testid="editor-speichern"]')).not.toBeNull(); // Text bleibt rettbar
+    await druecke($('[data-testid="editor-abbrechen"]'));
+    await bearbeiten();
+    await editorSpeichern();
+    await settle(5000);
+    expect(fake.andere.get(PFAD).text).toContain("Aus dem Editor");
+  });
+
+  it("auch nicht, wenn der Wechsel kommt, während das Speichern wartet", async () => {
+    await klick(0); // sein Commit läuft noch
+    await bearbeiten();
+    await editorSpeichern();
+    await wechsle();
+    await settle(8000);
+    nichtsImNeuen();
+    expect(container.textContent).toContain(REPO_HINWEIS);
+  });
+
+  it("legt auch kein Bild im neuen Repo ab", async () => {
+    await bearbeiten();
+    await wechsle();
+    await settle(2000);
+    await druecke($('[data-testid="editor-bild"]'));
+    await settle(1000);
+    expect(fake.bildFehler).toContain(REPO_HINWEIS);
+    expect([...fake.andere.keys()]).toEqual([PFAD]);
+  });
+
+  it("Notizbuch anlegen, Wechsel während des PUT: nicht in der Liste des neuen Repos", async () => {
+    await druecke($('button[title="Notizbuch wählen"]'));
+    await druecke($('[title="＋ Neues Notizbuch …"]'));
+    const feld = $('input[placeholder="z. B. Kochrezepte"]');
+    await tippe(feld, "Drittes");
+    await druecke(feld.closest("form").querySelector('button[type="submit"]'));
+    await wechsle();
+    await settle(5000);
+    expect(fake.files.has("notizbuecher/drittes.md")).toBe(true);
+    expect([...fake.andere.keys()]).toEqual([PFAD]);
+    await druecke($('button[title="Notizbuch wählen"]'));
+    expect($('[role="option"][title="Wissensbasis"]')).not.toBeNull();
+    expect($('[role="option"][title="Drittes"]')).toBeNull();
+    expect(container.textContent).toContain("noch im vorherigen Repo angelegt");
+  });
+});
+
+describe("Editor ohne Verbindung geöffnet", () => {
+  // Neustart, bei dem der erste Verbindungsaufbau scheitert
+  const starteOhneVerbindung = async () => {
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    fake.offline = true;
+    await act(async () => { root.render(<App />); });
+    await settle();
+    await settle();
+  };
+
+  it("danach verbunden: schreibt nichts, auch kein Bild, und bleibt offen", async () => {
+    await starteOhneVerbindung();
+    await bearbeiten(); // zeigt nur den Ersatztext
+    fake.offline = false;
+    await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.includes("Speichern & Verbinden")));
+    await settle(2000);
+    await editorSpeichern();
+    await settle(5000);
+    await druecke($('[data-testid="editor-bild"]'));
+    await settle(1000);
+    expect(datei()).toBe(DOC);
+    expect(fake.commits).toEqual([]);
+    expect([...fake.files.keys()].filter((p) => p.startsWith("bilder/"))).toEqual([]);
+    expect(fake.bildFehler).toContain(STAND_HINWEIS);
+    expect(container.textContent).toContain(STAND_HINWEIS);
+    expect($('[data-testid="editor-speichern"]')).not.toBeNull();
+  });
+
+  it("und ohne Verbindung gespeichert: wie bisher nur lokal", async () => {
+    await starteOhneVerbindung();
+    await bearbeiten();
+    await editorSpeichern();
+    await settle(2000);
+    expect(fake.commits).toEqual([]);
+    expect($('[data-testid="editor-speichern"]')).toBeNull();
+    expect(container.textContent).toContain("Aus dem Editor");
+    expect(container.textContent).not.toContain(STAND_HINWEIS);
+  });
+});
+
+describe("eigener Stand nach verlorener PUT-Antwort", () => {
+  const frage = async () => {
+    fake.antwort = ersetzen(MIT_VIER);
+    fake.denkzeit = 3000;
+    await chat("Vier bitte");
+    fake.antwortVerloren = 1; // trifft das erste Häkchen
+  };
+
+  it("zählt nicht als fremd, auch wenn erst das erste von zwei wartenden Häkchen drin ist", async () => {
+    await frage();
+    await klick(0);
+    await klick(1);
+    await settle(10000);
+    expect(meldungen()).toEqual(["Erledigt: Eins", "Erledigt: Zwei", "Liste neu"]);
+    expect(datei()).toContain("- [x] Eins\n- [x] Zwei\n- [ ] Drei\n- [ ] Vier");
+    expect(container.textContent).not.toContain(KONFLIKT);
+  });
+
+  it("mit zusätzlicher fremder Änderung bleibt er fremd", async () => {
+    await frage();
+    await klick(0);
+    await settle(1200); // gespeichert, Antwort verloren
+    fremd(datei() + "Vom Handy\n");
+    await klick(1);
+    await settle(8000);
+    expect(meldungen()).toEqual(["Erledigt: Eins", "Erledigt: Zwei"]);
+    expect(datei()).toContain("Vom Handy");
+    expect(datei()).not.toContain("Vier");
+    expect(container.textContent).toContain(KONFLIKT);
+    expect(eingabe()).toBe("Vier bitte");
+  });
+});
+
+describe("Neuverbinden und Import", () => {
+  it("während des Neuverbindens vergessenes Notizbuch steht nicht ohne Text da", async () => {
+    await oeffneZweites("# Zweites\n\n- [x] Kiwi\n");
+    await waehle("Wissensbasis");
+    await druecke($('button[title="Einstellungen"]'));
+    fake.bilderVerzug = 3000; // die Notizbücher sind da schon gelesen
+    await druecke([...container.querySelectorAll("button")].find((b) => b.textContent.includes("Speichern & Verbinden")));
+    await loescheZweites();
+    await settle(8000);
+    fake.bilderVerzug = 0;
+    await waehle("Zweites");
+    expect(angezeigt()).toEqual([true]);
+  });
+
+  it("Import schreibt vorhandene und neue Notizbücher, erst das wartende Häkchen", async () => {
+    await klick(0);
+    await druecke([...container.querySelectorAll("button")].find((b) => b.title === "Historie & Backup"));
+    const feld = $('input[accept="application/json,.json"]');
+    const backup = { v: 2, notebooks: [
+      { name: "Wissensbasis", doc: DOC + "Aus dem Backup\n" },
+      { name: "Neu", doc: "# Neu\n\nFrisch\n" },
+    ] };
+    Object.defineProperty(feld, "files", { configurable: true, value: [new File([JSON.stringify(backup)], "b.json")] });
+    await act(async () => { feld.dispatchEvent(new Event("change", { bubbles: true })); });
+    for (let i = 0; i < 10; i++) await settle(1000);
+    expect(meldungen()).toEqual(["Erledigt: Eins", "Import: Notizbuch „Wissensbasis“", "Import: Notizbuch „Neu“"]);
+    expect(datei()).toBe(DOC + "Aus dem Backup\n");
+    expect(datei("notizbuecher/neu.md")).toBe("# Neu\n\nFrisch\n");
+    expect(container.textContent).toContain("Import abgeschlossen");
+    expect(container.textContent).not.toContain(KONFLIKT);
   });
 });
