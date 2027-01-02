@@ -2991,7 +2991,8 @@ klicken → der iframe lädt neu; danach ist
 neue App übernehmen“ tippen.“, Knopf „Schließen“, kein
 `[data-umzug-annehmen]`. Escape (`__d().dispatchEvent(new
 (__frame().contentWindow.KeyboardEvent)('keydown', { key: 'Escape', bubbles:
-true }))`) schließt ihn.
+true }))`) schließt ihn; vor dem Escape rund 500 ms warten, sonst hängt der
+Tastatur-Listener noch nicht (Fehlalarm im Lauf zu v7.63).
 Danach aufräumen (Punkt 8 unten).
 
 **I1 [MANUELL][NUTZER] Umzug in die neue App (v7.62, DECISIONS #143).**
