@@ -63,8 +63,8 @@ export function parseImgAlt(altRaw) {
 // DECISIONS #91 für den vollständigen Soll/Ist-Vergleich).
 //
 // Die vier Capture-Gruppen (Marker+"[", Zustand, "]"+Trennzeichen, Rest-
-// text) bleiben UNVERÄNDERT in Bedeutung und Reihenfolge – toggleTask
-// (App.jsx) baut die Zeile aus genau diesen vier Teilen wieder zusammen
+// text) bleiben UNVERÄNDERT in Bedeutung und Reihenfolge – applyTaskIntent
+// (lib/tasks.js) baut die Zeile aus genau diesen vier Teilen wieder zusammen
 // und renderBlocks (unten) liest taskM[2]/taskM[4].
 export const TASK_RE = /^(\s*[-*]\s+\[)( |x|X)(\]\s+|\]\s*$)(.*)$/;
 const OL_RE = /^\s*\d+[.)]\s+(.*)$/;

@@ -577,7 +577,7 @@ export function buildProviderIconDom(provider) {
 // resolveProviderLinkTitles(md, opts): scannt EIN Dokument/Fragment nach
 // unaufgelösten Provider-Links und ersetzt sie, wenn möglich, durch
 // "[<ermittelter Titel>](url)" – aufgerufen aus DocEditor.jsx (Auto-Fetch
-// beim Tippen, siehe dort) UND App.jsx (vor commitDocNb im Editor-
+// beim Tippen, siehe dort) UND App.jsx (vor dem Commit im Editor-
 // Speicherpfad, vor der ops-Anwendung im Chat-Pfad). Ersetzt "Fetch nur auf
 // Klick" (v7.9, siehe DECISIONS #56) NICHT – der manuelle Knopf im
 // Link-Popover bleibt als Retry –, ergänzt es aber um automatische

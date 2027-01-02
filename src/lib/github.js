@@ -146,8 +146,8 @@ export async function ghListDir(cfg, path) {
 // bereits abgeschlossenen Commit) längst existiert. Diese Funktion kann
 // "wie alt" ihre Eingabe ist nicht selbst beurteilen (sie kennt keine
 // Epoche) – das übernimmt der Aufrufer (App.jsx, "notebookEpoch"-Ref,
-// analog zum bereits bestehenden "taskEpoch"-Muster bei
-// toggleTask/commitDocNb): eine Auflistung, die vor der letzten lokalen
+// analog zum "writeGen"-Muster der
+// Schreibkette in App.jsx): eine Auflistung, die vor der letzten lokalen
 // Notizbuch-Anlage/-Löschung gestartet wurde, wird dort verworfen, statt
 // hier angewendet zu werden. Siehe tests/github.test.js für die reine
 // Zuordnungslogik und DECISIONS für die Herleitung des Gesamt-Fixes.

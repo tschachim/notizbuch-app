@@ -131,7 +131,7 @@ export function metaAfterError(cache, nbId, activeId) {
   return UNKNOWN_META;
 }
 
-// Inkrement nach einem erfolgreichen Commit (commitDocNb, Finding 1b/1d):
+// Inkrement nach einem erfolgreichen Commit (putNotebook, Finding 1b/1d):
 // erhöht den gecachten Zähler für nbId um 1 – NUR, wenn die Basis bekannt
 // ist (Review-Nachbesserung, Finding 2: ein Cross-Notizbuch-Commit auf ein
 // in dieser Session nie besuchtes Buch hat KEINEN Cache-Eintrag; "0+1=1"
@@ -145,7 +145,7 @@ export function metaAfterError(cache, nbId, activeId) {
 // applyMetaResult() oben (ein zu diesem Zeitpunkt bereits LAUFENDER Abruf
 // mit einem älteren Stand darf dieses Inkrement nicht überschreiben).
 // Schreibt IMMER in den Cache, UNABHÄNGIG davon, ob nbId das aktive
-// Notizbuch ist (der SHA-Konflikt-Pfad von commitDocNb committet z. B. ein
+// Notizbuch ist (der SHA-Konflikt-Pfad von putNotebook committet z. B. ein
 // NICHT-aktives Notizbuch über das "notebook"-Feld einer Op) – der Aufrufer
 // entscheidet separat (nbId === activeId), ob der zurückgegebene Wert
 // zusätzlich per setMeta() angezeigt wird.

@@ -1441,6 +1441,111 @@ kein Wachstum/keine Strukturänderung.
 Einträgen anlegen, speichern, dann in der ANSICHT ein Kästchen anklicken.
 Erwartet: Haken bleibt nach Reload erhalten (eigener Commit).
 
+**D3b [OFFEN] Häkchen-Serie (v7.65, DECISIONS #147).** Spielt die App in einem
+iframe derselben Seite, mit erfundenen Werten (Muster I0c). GitHub beantwortet
+ein Speicher im Elternfenster (Lesen, Auflisten, PUT mit rund 1 s Verzögerung
+und SHA-Prüfung): Die echte Verbindung wird weder gelesen noch überschrieben,
+es geht nichts hinaus. Auf der live deployten App ausführen:
+```js
+window.__pause = async (ms) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+  }
+};
+window.__warte = async (fn) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30000) {
+    try { if (fn()) return true; } catch (e) {}
+    await window.__pause(20);
+  }
+  return false;
+};
+window.__frame = () => document.getElementById('haken-frame');
+window.__boxes = () => [...window.__frame().contentDocument.querySelectorAll('input[type="checkbox"]')];
+window.__start = async () => {
+  window.__frame()?.remove();
+  window.__sp = { 'notizbuch:settings': JSON.stringify({ owner: 'qa-haken', repo: 'qa-haken-data',
+    pat: 'TEST-PAT-123', apiKey: 'TEST-KEY-123' }) };
+  window.__repo = { 'wissensbasis.md': { sha: 's0',
+    text: '# Wissensbasis\n\n## Liste\n\n- [ ] Eins\n- [ ] Zwei\n- [ ] Drei\n' } };
+  window.__commits = [];
+  let n = 0;
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status });
+  const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+  const text = (b) => new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)));
+  window.__github = async (url, opts = {}) => {
+    const pfad = new URL(url).pathname;
+    const m = /\/contents\/(.*)$/.exec(pfad);
+    if (!m) return json(pfad.endsWith('/commits') ? [] : {});
+    const name = decodeURIComponent(m[1]);
+    if (opts.method === 'PUT') {
+      const body = JSON.parse(opts.body);
+      await window.__pause(500);
+      const alt = window.__repo[name];
+      if ((alt && alt.sha) !== body.sha) return json({ message: 'QA: SHA passt nicht' }, 409);
+      const neu = { sha: 's' + (++n), text: text(body.content) };
+      window.__repo[name] = neu;
+      if (name.endsWith('.md')) window.__commits.push({ msg: body.message,
+        zeilen: neu.text.split('\n').filter((z, i) => z !== (alt ? alt.text.split('\n')[i] : undefined)) });
+      await window.__pause(500);
+      return json({ content: { sha: neu.sha }, commit: { sha: 'c' + n } });
+    }
+    const datei = window.__repo[name];
+    if (datei) return json({ encoding: 'base64', content: b64(datei.text), sha: datei.sha, size: datei.text.length });
+    const liste = Object.keys(window.__repo)
+      .filter((p) => (name === '' ? !p.includes('/') : p.startsWith(name + '/')))
+      .map((p) => ({ type: 'file', name: p.split('/').pop(), path: p, sha: window.__repo[p].sha }));
+    return liste.length ? json(liste) : json({ message: 'Not Found' }, 404);
+  };
+  const vorlage = function () {
+    const p = window.parent;
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+      qa: true,
+      getItem: (k) => (Object.hasOwn(p.__sp, k) ? p.__sp[k] : null),
+      setItem: (k, v) => { p.__sp[k] = String(v); },
+      removeItem: (k) => { delete p.__sp[k]; },
+      clear: () => { p.__sp = {}; },
+    } });
+    const echt = window.fetch.bind(window);
+    window.fetch = (u, o) => {
+      const url = String((u && u.url) || u);
+      if (url.startsWith('https://api.github.com/')) return p.__github(url, o);
+      if (url.startsWith('https://api.anthropic.com/')) return Promise.resolve(new Response('{}', { status: 401 }));
+      return echt(u, o);
+    };
+  };
+  const html = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+  const f = document.createElement('iframe');
+  f.id = 'haken-frame';
+  f.style.cssText = 'position:fixed;top:0;left:0;width:1000px;height:700px;z-index:9999;background:#fff';
+  f.srcdoc = html.replace('<head>', () => '<head><script>(' + vorlage + ')()</' + 'script>');
+  document.body.appendChild(f);
+  await window.__warte(() => window.__boxes().length === 3);
+  // Muss true sein, sonst greift der Ersatzspeicher nicht: dann abbrechen.
+  return f.contentWindow.localStorage.qa === true;
+};
+```
+`await __start()` muss `true` liefern; sonst nichts anklicken, den iframe
+entfernen und den Fall als ÜBERSPRUNGEN mit Grund melden. Dann:
+```js
+await (async () => {
+  window.__boxes()[0].click(); await window.__pause(600);
+  window.__boxes()[1].click(); await window.__pause(700);
+  window.__boxes()[2].click(); await window.__pause(5000);
+  return {
+    angehakt: window.__boxes().map((b) => b.checked),
+    commits: window.__commits,
+    datei: window.__repo['wissensbasis.md'].text,
+    banner: window.__frame().contentDocument.body.textContent.includes('auf einem anderen Gerät geändert'),
+  };
+})();
+```
+Erwartet: `angehakt` dreimal `true`, `banner: false`, genau drei `commits`
+(„Erledigt: Eins“, „Erledigt: Zwei“, „Erledigt: Drei“), jeder mit genau EINER
+Zeile in `zeilen`. (Bis v7.64 nahm der dritte Commit das zweite Häkchen
+zurück.) Danach den iframe entfernen.
+
 **D4 [OFFEN] Abbrechen ist folgenlos.** Editor öffnen, Text ändern,
 Abbrechen. Erwartet: Ansicht unverändert, kein Commit.
 

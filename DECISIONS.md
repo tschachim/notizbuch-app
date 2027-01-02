@@ -19175,3 +19175,51 @@ aus `referenz-app.jsx` übernommen.
        mehr auf und meldet keine Empfangsfunktion an; die Nutzlast eines
        fremden Links bliebe nur im Speicher der App und erreicht die Seite
        nicht. Entfernen beim nächsten APK (docs/TODO.md).
+
+147. **v7.65: Häkchen sind Absichten; eine Regel für `docCache`.**
+     - **Anlass.** Der Nutzer meldet: alle Punkte einer Liste abgehakt, in der
+       Historie nimmt ein Commit ein Häkchen wieder zurück. Zweimal belegt
+       (2026-12-09, 2027-01-01): drei Häkchen in zwei Sekunden, drei Commits,
+       der dritte nimmt das zweite zurück.
+     - **Ursache.** Jeder Klick baute den ganzen Text aus `docCache` und reihte
+       ihn ein. Nach jedem PUT wurde `docCache` auf den Text DIESES Commits
+       gesetzt, spätere wartende Häkchen fehlten darin; der nächste Klick
+       rechnete auf dem alten Text. Die SHA war frisch, der Konfliktschutz griff
+       nicht. Zweiter Auslöser: der Hintergrund-Abgleich übernahm einen
+       GitHub-Stand, während Häkchen noch warteten.
+     - **Die Regel.** `docCache[nb]` = letzter bestätigter GitHub-Stand (gehört
+       zu `docShas[nb]`) plus alle noch nicht gespeicherten Häkchen in
+       Klickreihenfolge. Nur `setConfirmed` setzt bestätigten Text und SHA,
+       nur `deriveDoc` leitet daraus `docCache` und Anzeige ab.
+     - **Absicht statt Volltext** (`src/lib/tasks.js`): Zeilennummer, Inhalt
+       ohne Kästchen, neuer Zustand. Anwenden: die Zeile an der Nummer, sonst
+       die einzige mit gleichem Inhalt, sonst nicht anwendbar. Abweichend davon
+       bei gleichlautenden Punkten: derselbe in der Reihenfolge, nur solange
+       ihre Anzahl stimmt (nach einer Einfügung darüber träfe die Nummer den
+       Nachbarn).
+     - **Eine Kette je Notizbuch** für Häkchen, Chat, Editor, Umbenennen,
+       Wiederherstellen, Import und Löschen. Text und SHA entstehen erst, wenn
+       der Job dran ist. Alle außer Häkchen und Löschen speichern zuerst die
+       wartenden Häkchen (je ein Commit wie bisher) und ersetzen danach, was
+       dann noch wartet.
+     - **Konflikt** beim Häkchen: neuen Stand laden, einmal neu anwenden; ist
+       die Zeile weg, die Datei weg oder scheitert es wieder: Banner. Für alle
+       anderen bleibt der Schutz. **Netzfehler:** Das Häkchen bleibt sichtbar
+       und wird beim nächsten Häkchen oder Abgleich erneut versucht.
+     - **Neu dadurch: Merker für fremde Stände** (`foreignRev`). Das Nachladen
+       bei einem Häkchen-Konflikt holt fremde Änderungen samt frischer SHA;
+       Editor, Wiederherstellen und Import, die den ganzen Text ersetzen,
+       hätten sie danach still überschrieben. Jetzt Banner, erneutes Auslösen
+       gilt.
+     - **Abgleich und Neuverbinden** übernehmen Gelesenes nur, wenn währenddessen
+       nichts gespeichert wurde. `connect()` wechselt Stand und Zugangsdaten in
+       einem Zug; bei anderem Repo werden wartende Häkchen und Jobs verworfen.
+     - **Verworfen:** Einzel-Guards (`docCache` nach dem PUT nicht
+       überschreiben; Abgleich bei wartenden Häkchen auslassen). Beide lassen
+       den nächsten Weg offen, der einen Volltext aus einem alten Stand baut.
+       `taskEpoch` entfällt.
+     - **Restrisiken.** Nach einem Netzfehler liegen gebliebene Häkchen gehen
+       beim Neuladen oder Schließen verloren. Gleichlautende Punkte plus fremde
+       Änderung an genau diesen kann den Zwilling treffen. Unverändert alt: Wer
+       bei offenem Editor per Chat oder Umbenennen dasselbe Notizbuch ändert,
+       dessen Änderung überschreibt das Editor-Speichern.

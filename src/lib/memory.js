@@ -11,7 +11,7 @@
 /* fürs Dokument), aber ohne Abschnitts-Struktur: das Gedächtnis ist   */
 /* ein flacher Stichpunkt-Text. Das GitHub-Schreiben mit SHA-Konflikt- */
 /* Behandlung lebt bewusst in App.jsx (commitMemory), analog zu        */
-/* commitDocNb dort – dieses Modul bleibt dadurch UI-/Netz-frei und    */
+/* die Notizbuch-Commits dort – dieses Modul bleibt dadurch UI-/Netz-frei und    */
 /* ohne Mocks vollständig testbar.                                     */
 /* ------------------------------------------------------------------ */
 

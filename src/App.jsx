@@ -20,8 +20,9 @@ import { verifyTurn, sanitizeDiagFragment } from "./lib/verify.js";
 import { resolveMetaForDisplay, applyMetaResult, metaAfterError, bumpMetaCount, isStaleResponse } from "./lib/meta.js";
 import { applyMemoryOps, applyMemoryOpsDetailed } from "./lib/memory.js";
 import { diffLines, contextize } from "./lib/diff.js";
-import { DocView, IMG_REF_RE, TASK_RE, parseTree, renumberCitations, decodeBasicEntities } from "./lib/markdown.jsx";
+import { DocView, IMG_REF_RE, parseTree, renumberCitations, decodeBasicEntities } from "./lib/markdown.jsx";
 import { linkifyFilePaths } from "./lib/filelinks.js";
+import { taskIntent, applyTaskIntent, applyTaskIntents, taskCommitMessage } from "./lib/tasks.js";
 import {
   prepareImage, newImgId, extForMime, mimeForName, dataUrlParts, blobToDataURL,
   makeNotebookIcon, uploadEditorImage,
@@ -58,7 +59,7 @@ import QuickNotes from "./components/QuickNotes.jsx";
 
 // Einzige Stelle für den Versions-Bump: Kopfzeile und Diagnose der
 // Spracheingabe zeigen diese Konstante (tests/androidSpeech.test.js).
-const APP_VERSION = "v7.64";
+const APP_VERSION = "v7.65";
 
 /* Geräte-lokale UI-Einstellungen (Spaltenbreiten, Schnellnotizen) */
 const LAYOUT_KEY = "notizbuch:layout";
@@ -1130,15 +1131,27 @@ export default function NotizbuchApp() {
   const docRef = useRef(INITIAL_DOC);
   const notebooksRef = useRef([]);
   const activeNbRef = useRef(ROOT_NB_ID);
+  // v7.65 (DECISIONS #147), DIE Regel: docCache[nb] = letzter bestätigter
+  // GitHub-Stand (confirmedDocs, gehört zu docShas) plus alle noch nicht
+  // gespeicherten Häkchen (pendingTasks) in Klickreihenfolge. Nur
+  // deriveDoc() setzt docCache – außer im unverbundenen Fall.
   const docCache = useRef({}); // nbId -> Text
   const docShas = useRef({});  // nbId -> Content-SHA
+  const confirmedDocs = useRef({}); // nbId -> Text
+  const pendingTasks = useRef({}); // nbId -> [Absicht aus lib/tasks.js + msg]
+  const writeChains = useRef({}); // nbId -> Promise: alle Schreiber nacheinander
+  const writeGen = useRef(0); // Repo-Wechsel: ältere Jobs verwerfen
+  // Zählt, wie oft ein FREMDER Stand übernommen wurde. Wer den ganzen Text
+  // ersetzt (Editor, Wiederherstellen, Import), vergleicht mit dem Wert, auf
+  // dem sein Text beruht: Ein Häkchen-Konflikt kann fremde Änderungen samt
+  // frischer SHA laden, die sonst still überschrieben würden.
+  const foreignRev = useRef({});
+  const editBase = useRef(null); // { rev }: foreignRev beim Öffnen des Editors
   const memoryRef = useRef(""); // aktueller Gedächtnis-Text, siehe MEMORY_PATH
   const memorySha = useRef(null); // Content-SHA von data/memory.md, null = noch nicht angelegt
   const knowledgeIndex = useRef({}); // nbId -> [{ name, path, extractPath }]
   const knowledgeTexts = useRef({}); // extractPath -> extrahierter Text
   const knowledgeFileRef = useRef(null);
-  const taskChain = useRef(Promise.resolve());
-  const taskEpoch = useRef(0);
   // v7.47: erhöht sich bei JEDER lokalen Notizbuch-Änderung – Anlegen,
   // Löschen, Umbenennen UND Verschieben. maybeRefresh (Fokus-Refresh)
   // stempelt seine ghListDir-Momentaufnahme beim Start mit dem aktuellen
@@ -1235,6 +1248,199 @@ export default function NotizbuchApp() {
     notebooksRef.current.find((n) => n.id === activeNbRef.current) ||
     { id: ROOT_NB_ID, path: DOC_PATH, name: "Wissensbasis" };
 
+  /* ---------- Notizbuch-Stand & Schreiben (v7.65, DECISIONS #147) ---------- */
+  // Leitet docCache (und beim aktiven Notizbuch die Anzeige) aus bestätigtem
+  // Stand und wartenden Häkchen ab.
+  const deriveDoc = useCallback((nbId) => {
+    const base = confirmedDocs.current[nbId];
+    if (base === undefined) return;
+    const text = applyTaskIntents(base, pendingTasks.current[nbId]);
+    docCache.current[nbId] = text;
+    if (nbId === activeNbRef.current) {
+      docRef.current = text;
+      setDoc(text);
+    }
+  }, []);
+
+  // EINZIGE Stelle, die bestätigten Text und SHA setzt.
+  const setConfirmed = useCallback((nbId, text, sha) => {
+    confirmedDocs.current[nbId] = text;
+    docShas.current[nbId] = sha;
+    deriveDoc(nbId);
+  }, [deriveDoc]);
+
+  // Wie setConfirmed, für einen GELESENEN Stand (anderes Gerät möglich).
+  const adoptRemote = useCallback((nbId, text, sha) => {
+    const before = confirmedDocs.current[nbId];
+    if (before !== undefined && before !== text) foreignRev.current[nbId] = (foreignRev.current[nbId] || 0) + 1;
+    setConfirmed(nbId, text, sha);
+  }, [setConfirmed]);
+
+  const dropTasks = useCallback((nbId, tasks) => {
+    const list = pendingTasks.current[nbId];
+    if (list) pendingTasks.current[nbId] = list.filter((t) => !tasks.includes(t));
+  }, []);
+
+  const forgetNotebook = useCallback((nbId) => {
+    delete docCache.current[nbId];
+    delete docShas.current[nbId];
+    delete confirmedDocs.current[nbId];
+    delete pendingTasks.current[nbId];
+  }, []);
+
+  // Alle Schreiber EINES Notizbuchs nacheinander; Text und SHA berechnet ein
+  // Job erst, wenn er dran ist. Ein Job darf nie selbst runInChain für dasselbe
+  // Notizbuch aufrufen (er würde auf sich selbst warten).
+  const runInChain = useCallback((nbId, job) => {
+    const gen = writeGen.current;
+    const run = (writeChains.current[nbId] || Promise.resolve())
+      .then(() => (gen === writeGen.current ? job(gen) : undefined));
+    writeChains.current[nbId] = run.catch(() => {});
+    return run;
+  }, []);
+
+  const conflictBanner = useCallback((nbId) => {
+    const nb = notebooksRef.current.find((n) => n.id === nbId);
+    setBanner({
+      kind: "warn",
+      text: "Das Notizbuch „" + (nb ? nb.name : nbId) + "“ wurde zwischenzeitlich auf einem anderen Gerät geändert. " +
+        "Der neue Stand wurde geladen, deine Änderung wurde NICHT gespeichert – bitte noch einmal auslösen.",
+    });
+  }, []);
+
+  // Ein PUT samt Nachführen des Stands – NUR innerhalb der Kette aufrufen.
+  // "replaces": wartende Häkchen, die in newText bereits enthalten bzw. durch
+  // ihn ersetzt sind. Ergebnis: "ok" | "conflict" (neuer Stand geladen) |
+  // "missing" (Konflikt, Datei gibt es nicht mehr) | "unreadable" (Konflikt,
+  // Nachladen gescheitert) | "error" | "stale" (anderes Repo) | "gone"
+  // (Notizbuch unbekannt).
+  const putNotebook = useCallback(async (cfg, nbId, newText, message, replaces, gen) => {
+    const now = settingsRef.current;
+    if (gen !== writeGen.current || !now || now.owner !== cfg.owner || now.repo !== cfg.repo) return "stale";
+    const nb = notebooksRef.current.find((n) => n.id === nbId);
+    if (!nb) return "gone";
+    setSaveState("saving");
+    try {
+      const put = await ghPutFile(cfg, nb.path, utf8ToB64(newText), message, docShas.current[nbId] || undefined);
+      if (gen !== writeGen.current) return "stale";
+      dropTasks(nbId, replaces);
+      setConfirmed(nbId, newText, put.sha);
+      // v7.52.2 (Review-Finding 1b, DECISIONS #110): das Inkrement landet
+      // IMMER im Cache – auch für ein NICHT-aktives Notizbuch (Cross-
+      // Notizbuch-Op über das "notebook"-Feld, siehe send()/"Ops nach
+      // Ziel-Notizbuch gruppieren" weiter unten) – angezeigt (setMeta) wird
+      // der Wert weiterhin nur, wenn nbId aktiv ist.
+      const bumped = bumpMetaCount(metaCache.current, nbId, Date.now());
+      if (nbId === activeNbRef.current) setMeta(bumped);
+      // v7.52.2 (Review-Nachbesserung, Finding 2, DECISIONS #110): war die
+      // Basis unbekannt (kein vorheriger Cache-Eintrag, z. B. Cross-
+      // Notizbuch-Commit auf ein in dieser Session nie besuchtes Buch),
+      // bleibt "count" bewusst null statt einer geratenen "1" – ein sofortiger
+      // Nachhol-Abruf holt den ECHTEN Stand (N+1) statt zu raten.
+      if (bumped.count === null) refreshMeta(cfg, nbId, nb.path);
+      setSaveState("saved");
+      setStorageError(null);
+      return "ok";
+    } catch (e) {
+      if (gen !== writeGen.current) return "stale";
+      if (e instanceof ShaConflictError) {
+        let found = false;
+        try {
+          const f = await ghGetFile(cfg, nb.path);
+          if (gen !== writeGen.current) return "stale";
+          found = !!f;
+          if (f) adoptRemote(nbId, f.text, f.sha);
+          // v7.52.2 (Review-Finding 1b): "nbId" statt implizit des aktiven
+          // Notizbuchs – der Konflikt-Reload betrifft das COMMITTETE Buch,
+          // das nicht zwangsläufig das aktive ist; der Race-Guard in
+          // refreshMeta() sorgt dafür, dass die Anzeige trotzdem nur bei
+          // Übereinstimmung mit dem aktiven Notizbuch aktualisiert wird.
+          refreshMeta(cfg, nbId, nb.path);
+        } catch (e2) {
+          setSaveState("saved");
+          return "unreadable";
+        }
+        setSaveState("saved");
+        return found ? "conflict" : "missing";
+      }
+      setSaveState("error");
+      setStorageError(e && e.message ? e.message : String(e));
+      return "error";
+    }
+  }, [refreshMeta, setConfirmed, adoptRemote, dropTasks]);
+
+  // Wartende Häkchen in Klickreihenfolge speichern, je Häkchen ein Commit.
+  // Bei echtem SHA-Konflikt EINMAL auf den neuen Stand anwenden; bei einem
+  // Netzfehler bleiben sie liegen (nächstes Häkchen bzw. nächster Abgleich).
+  const drainTasks = useCallback(async (nbId, gen) => {
+    let conflicted = null;
+    const giveUp = (task) => {
+      dropTasks(nbId, [task]);
+      deriveDoc(nbId);
+      if (conflicted === task) { conflictBanner(nbId); return; }
+      // Ohne SHA-Konflikt kann auch die eigene Änderung (Chat) die Ursache sein.
+      const nb = notebooksRef.current.find((n) => n.id === nbId);
+      setBanner({
+        kind: "warn",
+        text: "Ein Häkchen im Notizbuch „" + (nb ? nb.name : nbId) + "“ wurde NICHT gespeichert: " +
+          "Der Punkt wurde inzwischen geändert oder gelöscht.",
+      });
+    };
+    while (gen === writeGen.current) {
+      const task = (pendingTasks.current[nbId] || [])[0];
+      if (!task) return;
+      const base = confirmedDocs.current[nbId];
+      const next = base === undefined ? null : applyTaskIntent(base, task);
+      if (next === null) { giveUp(task); continue; }
+      if (next === base) { // schon gespeichert
+        dropTasks(nbId, [task]);
+        if (!pendingTasks.current[nbId].length) { setSaveState("saved"); setStorageError(null); }
+        continue;
+      }
+      const result = await putNotebook(settingsRef.current, nbId, next, task.msg, [task], gen);
+      if (result === "ok") continue;
+      if (result === "missing") { giveUp(task); continue; }
+      if (result !== "conflict") {
+        if (result === "unreadable") {
+          setSaveState("error");
+          setStorageError("Häkchen noch nicht gespeichert: neuer Stand nicht ladbar");
+        }
+        return;
+      }
+      if (conflicted === task) giveUp(task);
+      else conflicted = task;
+    }
+  }, [putNotebook, dropTasks, deriveDoc, conflictBanner]);
+
+  const saveTasks = useCallback((nbId) => {
+    runInChain(nbId, (gen) => drainTasks(nbId, gen)).catch(() => {});
+  }, [runInChain, drainTasks]);
+
+  // Schreiben eines Notizbuchs durch alle ANDEREN Schreiber (Chat, Editor,
+  // Umbenennen, Wiederherstellen, Import): erst die wartenden Häkchen, dann
+  // write(commit). commit() liefert true bei Erfolg; bei SHA-Konflikt ist der
+  // Remote-Stand geladen und der Nutzer informiert, nichts überschrieben.
+  // Text aus docCache erst INNERHALB von write() bauen. Wer den Text schon
+  // vorher hat und damit alles ersetzt, übergibt "since" (foreignRev, auf dem
+  // er beruht): Kam seither Fremdes dazu, wird nicht geschrieben.
+  const writeNotebook = useCallback((nbId, write, since) => runInChain(nbId, async (gen) => {
+    await drainTasks(nbId, gen);
+    if (since !== undefined && since !== (foreignRev.current[nbId] || 0)) {
+      conflictBanner(nbId);
+      return false;
+    }
+    return write(async (cfg, newText, message) => {
+      // Ersetzt ist nur, was im bestätigten Stand eine Zeile hat; ein nicht
+      // mehr anwendbares Häkchen bleibt und wird beim Speichern gemeldet.
+      const base = confirmedDocs.current[nbId];
+      const replaced = (pendingTasks.current[nbId] || [])
+        .filter((t) => base !== undefined && applyTaskIntent(base, t) !== null);
+      const result = await putNotebook(cfg, nbId, newText, message, replaced, gen);
+      if (result === "conflict" || result === "missing" || result === "unreadable") conflictBanner(nbId);
+      return result === "ok";
+    });
+  }), [runInChain, drainTasks, putNotebook, conflictBanner]);
+
   /* ---------- Verbinden & Laden ---------- */
   const connect = useCallback(async (cfg) => {
     setConnecting(true);
@@ -1261,8 +1467,9 @@ export default function NotizbuchApp() {
     // (quickNotesCacheRef, siehe useRef oben) darf dort nicht verworfen
     // werden (sonst genau der ursprüngliche E2-Bug, siehe DECISIONS #119).
     const prevCfg = settingsRef.current;
-    const foreignRepo = connectEpoch.current > 0 &&
-      !(prevCfg && prevCfg.owner === cfg.owner && prevCfg.repo === cfg.repo);
+    const sameRepo = !!prevCfg && prevCfg.owner === cfg.owner && prevCfg.repo === cfg.repo;
+    const foreignRepo = connectEpoch.current > 0 && !sameRepo;
+    const shasBefore = { ...docShas.current };
     try {
       await ghCheckRepo(cfg);
 
@@ -1349,8 +1556,6 @@ export default function NotizbuchApp() {
       // in Discovery-Reihenfolge (sort ist stabil).
       const pos = new Map(wantOrder.map((id, i) => [id, i]));
       nbs.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9));
-      docCache.current = cache;
-      docShas.current = shas;
       const active = nbs.some((n) => n.id === wantActive) ? wantActive : nbs[0].id;
       const activePath = nbs.find((n) => n.id === active).path;
 
@@ -1447,11 +1652,28 @@ export default function NotizbuchApp() {
         setQuickNotesAll((loc) => mergeQuickNotes(foreignRepo ? loc : quickBase, loc, effQuick));
         quickNotesBaseRef.current = effQuick;
       }
+      // v7.65 (DECISIONS #147): Stand, Repo-Einstellungen und Verbindung
+      // wechseln zusammen (kein await bis settingsRef unten) – sonst träfe ein
+      // Häkchen den Text des neuen Repos mit den Zugangsdaten des alten.
+      if (!sameRepo) {
+        writeGen.current += 1;
+        writeChains.current = {};
+        pendingTasks.current = {};
+        confirmedDocs.current = {};
+        docShas.current = {};
+        docCache.current = {};
+      }
       setNotebooks(nbs);
       notebooksRef.current = nbs;
       setActiveNb(active);
       activeNbRef.current = active;
-      setDoc(cache[active]);
+      for (const id of Object.keys(cache)) {
+        // Wurde während des Ladens gespeichert, ist der gelesene Stand
+        // womöglich älter als der bestätigte.
+        if (sameRepo && docShas.current[id] !== shasBefore[id]) deriveDoc(id);
+        else adoptRemote(id, cache[id], shas[id]);
+      }
+      setDoc(docCache.current[active]);
       setChat(nChat);
       setModel(nModel);
       setCollapsedAll(nCollapsedAll);
@@ -1463,6 +1685,12 @@ export default function NotizbuchApp() {
       setSaveState("saved");
       setStorageError(null);
       setBanner(null);
+      // Inzwischen gelöschte Notizbücher vergessen; wartende Häkchen melden.
+      for (const id of Object.keys(confirmedDocs.current)) {
+        if (id in cache) continue;
+        if ((pendingTasks.current[id] || []).length) conflictBanner(id);
+        forgetNotebook(id);
+      }
       // v7.52.2 (Review-Nachbesserung, Finding 1(d)): SOFORT den (nach dem
       // Reset oben stets leeren) Cache-Stand zeigen, VOR dem asynchronen
       // Abruf – wie switchNotebook: der Zähler des ALTEN Repos bleibt dadurch
@@ -1484,7 +1712,7 @@ export default function NotizbuchApp() {
       setConnecting(false);
       setLoaded(true);
     }
-  }, [refreshMeta]);
+  }, [refreshMeta, adoptRemote, deriveDoc, forgetNotebook, conflictBanner]);
 
   // Sicherheits-Härtung (v7.30, siehe DECISIONS): Zugangsdaten-artige
   // Parameter werden NIE gelesen (findSensitiveUrlParams/parseConnectPrefill
@@ -1758,65 +1986,8 @@ export default function NotizbuchApp() {
     };
   }, [flushState]);
 
-  /* ---------- Notizbuch committen (genau 1 Commit pro Änderung) ---------- */
-  // Liefert true bei Erfolg. Bei SHA-Konflikt: Remote-Stand laden, Nutzer
-  // informieren, nichts überschreiben (Eingabe bleibt beim Aufrufer erhalten).
-  const commitDocNb = useCallback(async (cfg, nbId, newText, message) => {
-    const nb = notebooksRef.current.find((n) => n.id === nbId);
-    if (!nb) return false;
-    setSaveState("saving");
-    try {
-      const put = await ghPutFile(cfg, nb.path, utf8ToB64(newText), message, docShas.current[nbId] || undefined);
-      docShas.current[nbId] = put.sha;
-      docCache.current[nbId] = newText;
-      // v7.52.2 (Review-Finding 1b, DECISIONS #110): das Inkrement landet
-      // IMMER im Cache – auch für ein NICHT-aktives Notizbuch (Cross-
-      // Notizbuch-Op über das "notebook"-Feld, siehe send()/"Ops nach
-      // Ziel-Notizbuch gruppieren" weiter unten) – angezeigt (setMeta) wird
-      // der Wert weiterhin nur, wenn nbId aktiv ist.
-      const bumped = bumpMetaCount(metaCache.current, nbId, Date.now());
-      if (nbId === activeNbRef.current) setMeta(bumped);
-      // v7.52.2 (Review-Nachbesserung, Finding 2, DECISIONS #110): war die
-      // Basis unbekannt (kein vorheriger Cache-Eintrag, z. B. Cross-
-      // Notizbuch-Commit auf ein in dieser Session nie besuchtes Buch),
-      // bleibt "count" bewusst null statt einer geratenen "1" – ein sofortiger
-      // Nachhol-Abruf holt den ECHTEN Stand (N+1) statt zu raten.
-      if (bumped.count === null) refreshMeta(cfg, nbId, nb.path);
-      setSaveState("saved");
-      setStorageError(null);
-      return true;
-    } catch (e) {
-      if (e instanceof ShaConflictError) {
-        try {
-          const f = await ghGetFile(cfg, nb.path);
-          if (f) {
-            docShas.current[nbId] = f.sha;
-            docCache.current[nbId] = f.text;
-            if (nbId === activeNbRef.current) setDoc(f.text);
-          }
-          // v7.52.2 (Review-Finding 1b): "nbId" statt implizit des aktiven
-          // Notizbuchs – der Konflikt-Reload betrifft das COMMITTETE Buch,
-          // das nicht zwangsläufig das aktive ist; der Race-Guard in
-          // refreshMeta() sorgt dafür, dass die Anzeige trotzdem nur bei
-          // Übereinstimmung mit dem aktiven Notizbuch aktualisiert wird.
-          refreshMeta(cfg, nbId, nb.path);
-        } catch (e2) { /* Reload fehlgeschlagen – Banner reicht */ }
-        setSaveState("saved");
-        setBanner({
-          kind: "warn",
-          text: "Das Notizbuch „" + nb.name + "“ wurde zwischenzeitlich auf einem anderen Gerät geändert. " +
-            "Der neue Stand wurde geladen, deine Änderung wurde NICHT gespeichert – bitte noch einmal auslösen.",
-        });
-        return false;
-      }
-      setSaveState("error");
-      setStorageError(e && e.message ? e.message : String(e));
-      return false;
-    }
-  }, [refreshMeta]);
-
   /* ---------- Globales Gedächtnis committen (v7.16) ---------- */
-  // ops-basiert statt Text-basiert (anders als commitDocNb): bei einem
+  // ops-basiert statt Text-basiert (anders als die Notizbuch-Commits): bei einem
   // SHA-Konflikt (paralleles Gerät oder ein zeitgleicher Speichern-Klick im
   // Einstellungen-Dialog) wird NICHT einfach der alte lokale Stand
   // überschrieben (stiller Verlust der fremden Änderung) – stattdessen wird
@@ -1917,68 +2088,68 @@ export default function NotizbuchApp() {
     const infos2 = [];
     let conflict = false;
     for (const g of groups) {
-      const base = docCache.current[g.nbId] || "";
-      let text = g.text;
-      let results = g.results;
-      if (base !== g.before) {
-        if (requireIdenticalBase) {
-          // Override-Pfad (K-🟡6): die Vorschau (DiffRows) beruhte auf
-          // "g.before" - ein inzwischen abweichender Live-Cache-Stand darf
-          // NIE blind überschrieben werden (kein Re-Apply/Re-Gate).
-          setBanner({
-            kind: "warn",
-            text: "Notizbuch „" + g.name + "“ hat sich seit dem Prüfhinweis geändert – bitte erneut senden.",
-          });
-          conflict = true;
-          break;
+      const outcome = await writeNotebook(g.nbId, async (commit) => {
+        const base = docCache.current[g.nbId] || "";
+        let text = g.text;
+        let results = g.results;
+        if (base !== g.before) {
+          if (requireIdenticalBase) {
+            // Override-Pfad (K-🟡6): die Vorschau (DiffRows) beruhte auf
+            // "g.before" - ein inzwischen abweichender Live-Cache-Stand darf
+            // NIE blind überschrieben werden (kein Re-Apply/Re-Gate).
+            setBanner({
+              kind: "warn",
+              text: "Notizbuch „" + g.name + "“ hat sich seit dem Prüfhinweis geändert – bitte erneut senden.",
+            });
+            return "conflict";
+          }
+          // Normalpfad (v7.53 Nacharbeit Runde 3, Review-Fund 🟡 1): erneut
+          // anwenden UND gegen den NEUEN Zwischenstand verifizieren - ein
+          // zwischenzeitlicher toggleTask()-Schreibzugriff darf weder ein
+          // frisch gesetztes Häkchen stillschweigend überschreiben noch (neu
+          // in v7.54) eine Hard-Invariante auf dem neuen Stand auslösen.
+          //
+          // Nacharbeit Runde 5 (🔵 N5, Review-Fund): der bisherige direkte
+          // applyOpsDetailed()+verifyTurn()-Aufruf prüfte NUR v.hard, NICHT die
+          // Atomaritätsregel (A, evaluateTurn#reasons) - ein Skip UND eine
+          // gewirkte destruktive Op IN DERSELBEN Gruppe auf dem NEUEN
+          // Zwischenstand (das #65-Muster) hätte auf diesem speziellen
+          // Re-Apply-Race-Pfad unbemerkt durchrutschen können, obwohl derselbe
+          // Fall im Normalpfad (Phase 4 in evaluateTurn) längst erkannt wird.
+          // Fix: evaluateTurn() für die EINZELNE Gruppe wiederverwenden statt
+          // die Prüfung zu duplizieren - bei WENIGER ALS 2 Gruppen ist
+          // planTurn() (turnGuard.js#planCrossNotebookHold) ohnehin ein No-op
+          // ("leere Map bei <2 Gruppen ... wenn nirgends eine TARGET_WRITE-Op
+          // scheitert", siehe dortiger Kommentar) - "text"/"results" bleiben
+          // dadurch IDENTISCH zum bisherigen einfachen applyOpsDetailed-Aufruf,
+          // "rejected" deckt jetzt zusätzlich (A) mit ab.
+          const singlePlan = evaluateTurn([{ nbId: g.nbId, name: g.name, ops: g.finalOps, before: base }]);
+          if (singlePlan.rejected) {
+            setBanner({
+              kind: "warn",
+              text: "Notizbuch „" + g.name + "“ hat sich während des Speicherns geändert – Änderung nicht gespeichert, bitte erneut senden.",
+            });
+            return "conflict";
+          }
+          text = singlePlan.groups[0].text;
+          results = singlePlan.groups[0].results;
         }
-        // Normalpfad (v7.53 Nacharbeit Runde 3, Review-Fund 🟡 1): erneut
-        // anwenden UND gegen den NEUEN Zwischenstand verifizieren - ein
-        // zwischenzeitlicher toggleTask()-Schreibzugriff darf weder ein
-        // frisch gesetztes Häkchen stillschweigend überschreiben noch (neu
-        // in v7.54) eine Hard-Invariante auf dem neuen Stand auslösen.
-        //
-        // Nacharbeit Runde 5 (🔵 N5, Review-Fund): der bisherige direkte
-        // applyOpsDetailed()+verifyTurn()-Aufruf prüfte NUR v.hard, NICHT die
-        // Atomaritätsregel (A, evaluateTurn#reasons) - ein Skip UND eine
-        // gewirkte destruktive Op IN DERSELBEN Gruppe auf dem NEUEN
-        // Zwischenstand (das #65-Muster) hätte auf diesem speziellen
-        // Re-Apply-Race-Pfad unbemerkt durchrutschen können, obwohl derselbe
-        // Fall im Normalpfad (Phase 4 in evaluateTurn) längst erkannt wird.
-        // Fix: evaluateTurn() für die EINZELNE Gruppe wiederverwenden statt
-        // die Prüfung zu duplizieren - bei WENIGER ALS 2 Gruppen ist
-        // planTurn() (turnGuard.js#planCrossNotebookHold) ohnehin ein No-op
-        // ("leere Map bei <2 Gruppen ... wenn nirgends eine TARGET_WRITE-Op
-        // scheitert", siehe dortiger Kommentar) - "text"/"results" bleiben
-        // dadurch IDENTISCH zum bisherigen einfachen applyOpsDetailed-Aufruf,
-        // "rejected" deckt jetzt zusätzlich (A) mit ab.
-        const singlePlan = evaluateTurn([{ nbId: g.nbId, name: g.name, ops: g.finalOps, before: base }]);
-        if (singlePlan.rejected) {
-          setBanner({
-            kind: "warn",
-            text: "Notizbuch „" + g.name + "“ hat sich während des Speicherns geändert – Änderung nicht gespeichert, bitte erneut senden.",
-          });
-          conflict = true;
-          break;
+        for (const r of results) {
+          if (!r.applied) notApplied2.push({ type: r.type, heading: r.heading, notebook: g.name, reason: r.reason });
+          else if (r.note) infos2.push({ type: r.type, heading: r.heading, notebook: g.name, reason: r.note });
         }
-        text = singlePlan.groups[0].text;
-        results = singlePlan.groups[0].results;
-      }
-      for (const r of results) {
-        if (!r.applied) notApplied2.push({ type: r.type, heading: r.heading, notebook: g.name, reason: r.reason });
-        else if (r.note) infos2.push({ type: r.type, heading: r.heading, notebook: g.name, reason: r.note });
-      }
-      // Wie v7.53 (Z. 1710-1724): dokumentweite Selbstheilung NACH dem
-      // Anwenden, VOR dem Commit.
-      const applied = linkifyFilePaths(renumberCitations(text));
-      if (applied === base) continue;
-      const toCommit = stripInboxPlaceholder(applied);
-      const ok = await commitDocNb(cfg, g.nbId, toCommit, commitMsg);
-      if (!ok) { conflict = true; break; } // commitDocNb hat bereits ein Banner gesetzt
-      changed.push({ id: g.nbId, name: g.name, ops: g.finalOps });
+        // Wie v7.53 (Z. 1710-1724): dokumentweite Selbstheilung NACH dem
+        // Anwenden, VOR dem Commit.
+        const applied = linkifyFilePaths(renumberCitations(text));
+        if (applied === base) return "unchanged";
+        const toCommit = stripInboxPlaceholder(applied);
+        return (await commit(cfg, toCommit, commitMsg)) ? "saved" : "conflict"; // Banner setzt commit()
+      });
+      if (outcome === "saved") changed.push({ id: g.nbId, name: g.name, ops: g.finalOps });
+      else if (outcome !== "unchanged") { conflict = true; break; }
     }
     return { changed, conflict, notApplied2, infos2 };
-  }, [commitDocNb]);
+  }, [writeNotebook]);
 
   /* ---------- Bilder nachladen (aus dem Daten-Repo) ---------- */
   useEffect(() => {
@@ -2014,6 +2185,9 @@ export default function NotizbuchApp() {
       if (busyRef.current || editingRef.current) return;
       if (Date.now() - lastRefresh.current < 15000) return;
       lastRefresh.current = Date.now();
+      const gen = writeGen.current;
+      // Nach einem Netzfehler liegen gebliebene Häkchen erneut versuchen.
+      for (const [id, list] of Object.entries(pendingTasks.current)) if (list.length) saveTasks(id);
       try {
         // Alle Notizbuch-Dateien nachziehen: neue entdecken, geänderte laden.
         // Die Root-SHA kommt aus dem Wurzel-Listing – so lädt der Poll das
@@ -2041,7 +2215,7 @@ export default function NotizbuchApp() {
         // darauf gestützter Abgleich würde es fälschlich als "anderswo
         // gelöscht" behandeln (und ggf. das aktive Notizbuch wegschalten).
         // Der nächste, 15s-gedrosselte Durchlauf holt eine frische Liste.
-        if (busyRef.current || editingRef.current || notebookEpoch.current !== nbReadEpoch) return;
+        if (busyRef.current || editingRef.current || notebookEpoch.current !== nbReadEpoch || gen !== writeGen.current) return;
         let nbsChanged = false;
         const reconciled = reconcileNotebooksWithRemote(
           notebooksRef.current, activeNbRef.current, entries.map((e) => e.id)
@@ -2057,8 +2231,8 @@ export default function NotizbuchApp() {
         if (reconciled.changed) {
           nbsChanged = true;
           for (const rid of reconciled.removedIds) {
-            delete docCache.current[rid];
-            delete docShas.current[rid];
+            if ((pendingTasks.current[rid] || []).length) conflictBanner(rid);
+            forgetNotebook(rid);
           }
           setCollapsedAll((prev) => {
             const next = { ...prev };
@@ -2089,10 +2263,16 @@ export default function NotizbuchApp() {
           // Läuft gerade ein Senden/Bearbeiten los, mitten im Refresh abbrechen,
           // damit docCache/docShas nicht unter einem laufenden Commit mutieren.
           if (busyRef.current || editingRef.current) return;
-          const cur = docShas.current[en.id];
-          if (en.sha && en.sha === cur) continue; // Blob-SHA unverändert
+          if (gen !== writeGen.current) return;
+          if (en.sha && en.sha === docShas.current[en.id]) continue; // Blob-SHA unverändert
+          // v7.65 (DECISIONS #147): ändert sich die bestätigte SHA während
+          // des GET (Häkchen gespeichert), ist das Gelesene womöglich älter
+          // – dann beim nächsten Abgleich.
+          const shaBefore = docShas.current[en.id];
           const f = await ghGetFile(cfg, en.path);
-          if (!f || f.sha === cur) continue;
+          if (!f || f.sha === docShas.current[en.id] || docShas.current[en.id] !== shaBefore) continue;
+          if (gen !== writeGen.current || busyRef.current || editingRef.current) return;
+          adoptRemote(en.id, f.text, f.sha);
           // v7.54 (DECISIONS #112, Spec 5.4, K-🟡6): nur invalidieren, wenn
           // DIESES Notizbuch überhaupt Teil des offenen verworfenen Turns
           // ist UND sich sein Text seit dem Phase-1-Snapshot TATSÄCHLICH
@@ -2101,18 +2281,15 @@ export default function NotizbuchApp() {
           if (
             rejectedTurnRef.current &&
             rejectedTurnRef.current.snapshot.has(en.id) &&
-            f.text !== rejectedTurnRef.current.snapshot.get(en.id)
+            docCache.current[en.id] !== rejectedTurnRef.current.snapshot.get(en.id)
           ) {
             setRejectedTurn(null);
           }
-          docShas.current[en.id] = f.sha;
-          docCache.current[en.id] = f.text;
           const name = nameFromDoc(f.text, en.id);
           const i = nbs.findIndex((n) => n.id === en.id);
           if (i === -1) { nbs.push({ id: en.id, path: en.path, name }); nbsChanged = true; }
           else if (nbs[i].name !== name) { nbs[i] = { ...nbs[i], name }; nbsChanged = true; }
           if (en.id === activeNbRef.current) {
-            setDoc(f.text);
             refreshMeta(cfg, en.id, en.path);
           } else {
             // v7.52.2 (Review-Nachbesserung, Finding 5, DECISIONS #110): der
@@ -2135,7 +2312,7 @@ export default function NotizbuchApp() {
         // allein reicht dafür nicht, weil das Fenster erst danach entsteht.
         // Verworfen wird nur dieser eine Durchlauf; der nächste (15 s
         // gedrosselt) holt eine frische Liste.
-        if (notebookEpoch.current !== nbReadEpoch) return;
+        if (notebookEpoch.current !== nbReadEpoch || gen !== writeGen.current) return;
         if (nbsChanged) { setNotebooks(nbs); notebooksRef.current = nbs; }
 
         // Chat/Modell/Klappzustände nur übernehmen, wenn lokal weder eine
@@ -2217,7 +2394,7 @@ export default function NotizbuchApp() {
       window.removeEventListener("focus", onVis);
       clearInterval(poll);
     };
-  }, [refreshMeta]);
+  }, [refreshMeta, saveTasks, adoptRemote, forgetNotebook, conflictBanner]);
 
   /* ---------- Spracheingabe: Controller (v7.59, DECISIONS #139) ---------- */
   // Einmalig angelegt; die Callbacks benutzen nur stabile Setter/Refs (deshalb
@@ -3278,8 +3455,7 @@ export default function NotizbuchApp() {
     try {
       const init = initialDocFor(name);
       const put = await ghPutFile(settingsRef.current, path, utf8ToB64(init), "Notizbuch „" + name + "“ angelegt");
-      docCache.current[id] = init;
-      docShas.current[id] = put.sha;
+      setConfirmed(id, init, put.sha);
       const nbs = [...notebooksRef.current, { id, path, name }];
       setNotebooks(nbs);
       notebooksRef.current = nbs;
@@ -3343,13 +3519,14 @@ export default function NotizbuchApp() {
     setNbAdminBusy(id);
     setNbAdminError(null);
     try {
-      const lines = (docCache.current[id] ?? "").split("\n");
-      if (/^#\s+/.test(lines[0] || "")) lines[0] = "# " + name;
-      else lines.unshift("# " + name);
-      const newText = lines.join("\n");
-      const ok = await commitDocNb(settingsRef.current, id, newText,
-        "Notizbuch umbenannt: „" + nb.name + "“ → „" + name + "“");
-      if (!ok) return; // Konflikt: commitDocNb hat Banner gesetzt
+      const ok = await writeNotebook(id, (commit) => {
+        const lines = (docCache.current[id] ?? "").split("\n");
+        if (/^#\s+/.test(lines[0] || "")) lines[0] = "# " + name;
+        else lines.unshift("# " + name);
+        return commit(settingsRef.current, lines.join("\n"),
+          "Notizbuch umbenannt: „" + nb.name + "“ → „" + name + "“");
+      });
+      if (!ok) return; // Konflikt: Banner ist gesetzt
       const nbs = notebooksRef.current.map((n) => (n.id === id ? { ...n, name } : n));
       setNotebooks(nbs);
       notebooksRef.current = nbs;
@@ -3357,7 +3534,6 @@ export default function NotizbuchApp() {
       // maybeRefresh davor, den ALTEN Namen aus seiner Momentaufnahme
       // zurückzuschreiben, wenn währenddessen umbenannt wurde.
       notebookEpoch.current++;
-      if (id === activeNbRef.current) setDoc(newText);
       setNbRenameId(null);
     } catch (e) {
       setNbAdminError(e && e.message ? e.message : String(e));
@@ -3445,7 +3621,13 @@ export default function NotizbuchApp() {
       for (const f of kFiles) {
         await ghDeleteFile(cfg, f.path, "Notizbuch „" + nb.name + "“ gelöscht: Wissensdatei entfernt", f.sha);
       }
-      await ghDeleteFile(cfg, nb.path, "Notizbuch „" + nb.name + "“ gelöscht", docShas.current[id]);
+      // In der Kette: die SHA gilt erst, wenn laufende Häkchen gespeichert sind.
+      const deleted = await runInChain(id, async () => {
+        await ghDeleteFile(cfg, nb.path, "Notizbuch „" + nb.name + "“ gelöscht", docShas.current[id]);
+        forgetNotebook(id);
+        return true;
+      });
+      if (!deleted) return; // Repo-Wechsel dazwischen: die Liste gehört dem neuen Repo
       if (iconShas.current[id]) {
         try {
           await ghDeleteFile(cfg, "icons/" + id + ".png", "Notizbuch „" + nb.name + "“ gelöscht: Icon entfernt", iconShas.current[id]);
@@ -3461,8 +3643,6 @@ export default function NotizbuchApp() {
       setNotebooks(nbs);
       notebooksRef.current = nbs;
       notebookEpoch.current++; // siehe Deklaration oben: schützt vor einem gleichzeitigen, veralteten Fokus-Refresh
-      delete docCache.current[id];
-      delete docShas.current[id];
       delete knowledgeIndex.current[id];
       metaCache.current.delete(id); // v7.52.2 (DECISIONS #110): kein Zähler für ein gelöschtes Notizbuch behalten
       setCollapsedAll((prev) => {
@@ -3494,39 +3674,29 @@ export default function NotizbuchApp() {
   };
 
   /* ---------- Checklisten: Abhaken direkt in der Ansicht ---------- */
-  // Ändert genau die betroffene Zeile im Markdown und committet sie.
-  // Schnelle Folge-Klicks werden über eine Kette serialisiert, damit
-  // jeder Commit mit der dann aktuellen SHA läuft.
+  // v7.65 (DECISIONS #147): Ein Klick reiht die ABSICHT ein (lib/tasks.js);
+  // den Text für den Commit baut erst der Speicher-Job aus dem dann
+  // bestätigten Stand. "doc" ist der Text, auf den geklickt wurde.
   const toggleTask = (lineIdx, checked) => {
     const nbId = activeNbRef.current;
-    const lines = (docCache.current[nbId] ?? docRef.current).split("\n");
-    const m = TASK_RE.exec(lines[lineIdx] || "");
-    if (!m) return;
-    lines[lineIdx] = m[1] + (checked ? "x" : " ") + m[3] + m[4];
-    const newText = lines.join("\n");
+    const intent = taskIntent(doc, lineIdx, checked);
+    if (!intent) return;
     // v7.54 (DECISIONS #112, Spec 5.4): ein Häkchen-Klick ändert den
     // docCache-Stand DIESES Notizbuchs direkt (synchron, kein await) - die
     // Diff-/Override-Vorschau eines noch offenen verworfenen Turns würde
     // sonst einen inzwischen überholten "before"-Stand zeigen bzw. der
     // Override-Basisprüfung (docCache === before) unnötig ins Leere laufen.
     if (rejectedTurnRef.current) setRejectedTurn(null);
-    docCache.current[nbId] = newText;
-    docRef.current = newText;
-    if (nbId === activeNbRef.current) setDoc(newText);
     if (connected && settingsRef.current) {
-      const label = m[4].replace(/<[^>]+>/g, "").replace(/[*_~`]/g, "").trim().slice(0, 40);
-      const msg = (checked ? "Erledigt: " : "Wieder offen: ") + (label || "Aufgabe");
-      const cfg = settingsRef.current;
-      const epoch = taskEpoch.current;
-      taskChain.current = taskChain.current
-        .then(async () => {
-          // Nach einem SHA-Konflikt basieren bereits eingereihte Commits auf
-          // einem verworfenen Stand – nicht mehr schreiben (Schutz bleibt intakt).
-          if (taskEpoch.current !== epoch) return;
-          const ok = await commitDocNb(cfg, nbId, newText, msg);
-          if (!ok) taskEpoch.current++;
-        })
-        .catch(() => {});
+      const task = { ...intent, msg: taskCommitMessage(intent.content, intent.checked) };
+      pendingTasks.current[nbId] = [...(pendingTasks.current[nbId] || []), task];
+      deriveDoc(nbId);
+      saveTasks(nbId);
+    } else {
+      const next = applyTaskIntent(doc, intent);
+      docCache.current[nbId] = next;
+      docRef.current = next;
+      setDoc(next);
     }
   };
 
@@ -3946,7 +4116,10 @@ export default function NotizbuchApp() {
   };
 
   /* ---------- Manuelles Bearbeiten (WYSIWYG) ---------- */
-  const startEdit = () => setEditing(true);
+  const startEdit = () => {
+    editBase.current = { rev: foreignRev.current[activeNbRef.current] || 0 };
+    setEditing(true);
+  };
   const cancelEdit = () => setEditing(false);
   // Bekommt das fertige Markdown aus dem WYSIWYG-Editor.
   const saveEdit = async (md) => {
@@ -3999,10 +4172,12 @@ export default function NotizbuchApp() {
         // eines noch offenen verworfenen Turns für DIESES Notizbuch.
         if (rejectedTurnRef.current) setRejectedTurn(null);
         if (connected && settingsRef.current) {
-          const ok = await commitDocNb(settingsRef.current, nbId, cleaned, "Manuelle Bearbeitung");
+          const ok = await writeNotebook(nbId,
+            (commit) => commit(settingsRef.current, cleaned, "Manuelle Bearbeitung"), editBase.current.rev);
+          // Nach dem Hinweis gilt ein erneutes Speichern als gewollt.
+          if (!ok) editBase.current.rev = foreignRev.current[nbId] || 0;
           conflict = !ok;
-        }
-        if (!conflict) {
+        } else {
           docCache.current[nbId] = cleaned;
           setDoc(cleaned);
         }
@@ -4064,9 +4239,10 @@ export default function NotizbuchApp() {
     // Notizbuch-Stand - ein noch offener verworfener Turn für DIESES
     // Notizbuch bezieht sich dann auf einen bereits ersetzten "before".
     if (rejectedTurnRef.current) setRejectedTurn(null);
-    const ok = await commitDocNb(settingsRef.current, nb.id, text, "Wiederhergestellt: Stand " + fmtStamp(entry.ts));
+    const ok = await writeNotebook(nb.id, (commit) =>
+      commit(settingsRef.current, text, "Wiederhergestellt: Stand " + fmtStamp(entry.ts)),
+      foreignRev.current[nb.id] || 0);
     if (ok) {
-      setDoc(text);
       setShowHistory(false);
       setExpanded(null);
       setExpandedData(null);
@@ -4234,7 +4410,8 @@ export default function NotizbuchApp() {
             setNotebooks(nbs);
             notebooksRef.current = nbs;
           }
-          const ok = await commitDocNb(cfg, nb.id, item.doc, "Import: Notizbuch „" + nm2 + "“");
+          const ok = await writeNotebook(nb.id, (commit) => commit(cfg, item.doc, "Import: Notizbuch „" + nm2 + "“"),
+            foreignRev.current[nb.id] || 0);
           if (!ok) throw new Error("Notizbuch „" + nm2 + "“ wurde parallel geändert – Import bitte erneut starten.");
         }
       } else {
@@ -4242,7 +4419,8 @@ export default function NotizbuchApp() {
         // Fortsetzung der alten Ein-Notizbuch-App, nicht das zufällig aktive.
         const nb = notebooksRef.current.find((n) => n.id === ROOT_NB_ID) || activeNotebook();
         setImporting("Notizbuch „" + nb.name + "“ wird übertragen …");
-        const ok = await commitDocNb(cfg, nb.id, data.doc, "Import aus Artifact-Backup");
+        const ok = await writeNotebook(nb.id, (commit) => commit(cfg, data.doc, "Import aus Artifact-Backup"),
+          foreignRev.current[nb.id] || 0);
         if (!ok) {
           setImporting(null);
           setBanner({
