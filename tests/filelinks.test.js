@@ -430,16 +430,16 @@ describe("linkifyFilePaths: Prosa-Schutz im Ganze-Zeile-Fall (Review-Fix 🔴 Fi
 // aus dem Block oben (siehe linkifyQuotedPathsInSegment, filelinks.js).
 describe("linkifyFilePaths: zitierte Pfade (v7.37, Windows 'Als Pfad kopieren')", () => {
   it("der exakte Live-Fall: eine komplette Zeile aus NUR einem zitierten Pfad", () => {
-    const md = '"C:\\Users\\majoac\\OneDrive - Planon\\Development\\gremlin.txt"';
+    const md = '"C:\\Users\\x\\OneDrive - Firma\\Development\\gremlin.txt"';
     expect(linkifyFilePaths(md)).toBe(
-      "[gremlin](file:///C:/Users/majoac/OneDrive%20-%20Planon/Development/gremlin.txt)"
+      "[gremlin](file:///C:/Users/x/OneDrive%20-%20Firma/Development/gremlin.txt)"
     );
   });
 
   it("der exakte Live-Fall INLINE mitten in einem Satz", () => {
-    const md = 'Siehe "C:\\Users\\majoac\\OneDrive - Planon\\Development\\gremlin.txt" bitte.';
+    const md = 'Siehe "C:\\Users\\x\\OneDrive - Firma\\Development\\gremlin.txt" bitte.';
     expect(linkifyFilePaths(md)).toBe(
-      "Siehe [gremlin](file:///C:/Users/majoac/OneDrive%20-%20Planon/Development/gremlin.txt) bitte."
+      "Siehe [gremlin](file:///C:/Users/x/OneDrive%20-%20Firma/Development/gremlin.txt) bitte."
     );
   });
 
@@ -451,9 +451,9 @@ describe("linkifyFilePaths: zitierte Pfade (v7.37, Windows 'Als Pfad kopieren')"
   });
 
   it("ein zitierter ORDNER-Pfad (keine Datei-Endung) wird ebenfalls verlinkt – anders als der unquotierte Fall (Regel c/d verlangen dort zwingend eine Endung)", () => {
-    const md = 'Ordner: "C:\\Users\\majoac\\OneDrive - Planon\\Development" da.';
+    const md = 'Ordner: "C:\\Users\\x\\OneDrive - Firma\\Development" da.';
     expect(linkifyFilePaths(md)).toBe(
-      "Ordner: [Development](file:///C:/Users/majoac/OneDrive%20-%20Planon/Development) da."
+      "Ordner: [Development](file:///C:/Users/x/OneDrive%20-%20Firma/Development) da."
     );
   });
 
@@ -472,7 +472,7 @@ describe("linkifyFilePaths: zitierte Pfade (v7.37, Windows 'Als Pfad kopieren')"
   });
 
   it("ein zitierter Pfad ist IDEMPOTENT (zweiter Lauf verändert nichts mehr)", () => {
-    const md = '"C:\\Users\\majoac\\OneDrive - Planon\\Development\\gremlin.txt"';
+    const md = '"C:\\Users\\x\\OneDrive - Firma\\Development\\gremlin.txt"';
     const once = linkifyFilePaths(md);
     expect(linkifyFilePaths(once)).toBe(once);
   });

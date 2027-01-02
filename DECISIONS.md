@@ -4869,7 +4869,7 @@ aus `referenz-app.jsx` übernommen.
       dokumentierte, nicht behobene Grenze.
     - **Nachtrag v7.37 (Nutzer-Befund Live): zitierte Pfade werden IMMER
       verlinkt, unabhängig von Leerzeichen und Prosa-Schutz.** Konkreter
-      Live-Fall: `"C:\Users\majoac\OneDrive - Planon\Development\
+      Live-Fall: `"C:\Users\x\OneDrive - Firma\Development\
       gremlin.txt"` blieb im Dokument Klartext. Ursache verifiziert: die
       Inline-Regel (c) verlangt Whitespace-Freiheit, die Ganze-Zeile-Regel
       (d) verankert an `^` – ein FÜHRENDES Anführungszeichen bricht diesen
@@ -4879,7 +4879,7 @@ aus `referenz-app.jsx` übernommen.
       dabei gezielt gegengeprüft und funktioniert bereits korrekt:**
       derselbe Pfad OHNE Anführungszeichen, allein auf einer Zeile, wird
       von der bestehenden Ganze-Zeile-Regel bereits verlinkt – das
-      Segment „OneDrive - Planon" hat 3 Wörter (`WORDS_PER_SEGMENT_CAP` =
+      Segment „OneDrive - Firma" hat 3 Wörter (`WORDS_PER_SEGMENT_CAP` =
       5), keiner der drei Prosa-Guards aus Finding 1 greift. Kein Bug im
       unquotierten Pfad, per Regressionstest gepinnt.
       - **Neue Regel: zitierte Pfade.** Windows liefert einen Pfad bei
@@ -4940,7 +4940,7 @@ aus `referenz-app.jsx` übernommen.
         Fix Runde 4).
       - **Neue Tests** (`tests/filelinks.test.js`): der exakte Live-Fall
         (quotiert, ganze Zeile UND inline), mehrere aufeinanderfolgende
-        Leerzeichen, Bindestrich-Segment (`OneDrive - Planon`), quotierter
+        Leerzeichen, Bindestrich-Segment (`OneDrive - Firma`), quotierter
         UNC-Pfad, quotierter Ordnerpfad (keine Endung), Entfernen der
         Anführungszeichen, Idempotenz, Fence-/Codespan-Ausnahme,
         gewöhnliche zitierte Prosa bleibt unangetastet, ein Prosa-Zitat
@@ -4948,7 +4948,7 @@ aus `referenz-app.jsx` übernommen.
         verlinkt), Interaktion mit einem bestehenden Markdown-Link
         daneben, ein sehr wortreicher zitierter Pfad wird TROTZDEM
         verlinkt (Beleg, dass die Prosa-Guards hier bewusst NICHT
-        greifen) – plus der unquotierte „OneDrive - Planon"-Regressionstest
+        greifen) – plus der unquotierte „OneDrive - Firma"-Regressionstest
         (Beleg, dass Punkt 2 des Auftrags bereits funktionierte) und alle
         bestehenden Prosa-Schutz-Regressionen aus Finding 1 (unverändert
         grün).
@@ -4997,7 +4997,7 @@ aus `referenz-app.jsx` übernommen.
         wortreicher zitierter Pfad wird TROTZDEM verlinkt" musste
         umgedreht werden – seither gilt konsistent zu v7.31: Prosa-Schutz
         schlägt Erkennungsrate, auch im zitierten Fall. Der Live-Fall
-        (`OneDrive - Planon`, 3 Wörter) sowie Ordner-, UNC- und
+        (`OneDrive - Firma`, 3 Wörter) sowie Ordner-, UNC- und
         Mehrfach-Leerzeichen-Fälle bleiben unverändert grün.
       - **🟡 A3 (typografische Anführungszeichen fehlten).** Der
         System-Prompt schreibt dem Modell im Dokumenttext ausdrücklich

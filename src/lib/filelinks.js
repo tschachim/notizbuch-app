@@ -338,7 +338,7 @@ const WORDS_PER_SEGMENT_CAP = 5;
 // zwischen zwei UNZUSAMMENGEHÖRIGEN Zitaten fälschlich verschluckten. Die
 // Guards unten (siehe linkifyQuotedPathsInSegment) beheben BEIDE Fälle,
 // OHNE die Erkennung der eigentlichen Nutzer-Pfade einzuschränken (Live-
-// Fall "OneDrive - Planon" bleibt grün) – konsistent mit v7.31: Prosa-
+// Fall "OneDrive - Firma" bleibt grün) – konsistent mit v7.31: Prosa-
 // Schutz schlägt Erkennungsrate.
 //
 // Datei-ENDUNG NICHT zwingend erforderlich (anders als Inline-/Ganze-Zeile-
