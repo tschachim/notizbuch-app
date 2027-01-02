@@ -52,14 +52,13 @@ import {
 } from "./lib/dictation.js";
 import { getAndroidBridge, openAndroidSettings, readSpeechPrefs } from "./lib/androidSpeech.js";
 import SettingsDialog from "./components/SettingsDialog.jsx";
-import AppUmzug from "./components/AppUmzug.jsx";
-import { sanitizeGhName } from "./lib/appUmzug.js";
+import AppUpdate from "./components/AppUpdate.jsx";
 import DocEditor from "./components/DocEditor.jsx";
 import QuickNotes from "./components/QuickNotes.jsx";
 
 // Einzige Stelle für den Versions-Bump: Kopfzeile und Diagnose der
 // Spracheingabe zeigen diese Konstante (tests/androidSpeech.test.js).
-const APP_VERSION = "v7.63";
+const APP_VERSION = "v7.64";
 
 /* Geräte-lokale UI-Einstellungen (Spaltenbreiten, Schnellnotizen) */
 const LAYOUT_KEY = "notizbuch:layout";
@@ -162,6 +161,20 @@ export const initialDocFor = (name) =>
 /* sie jederzeit überschreiben). PAT/API-Key dagegen NIEMALS aus der URL  */
 /* – siehe findSensitiveUrlParams unten und DECISIONS.                   */
 /* ------------------------------------------------------------------ */
+
+const GH_NAME_RE = /^[A-Za-z0-9._-]+$/;
+const CONNECT_PREFILL_MAX_LEN = 100;
+
+// Defensive Säuberung EINES Feldwerts: trim, Länge <= 100, nur GitHub-
+// namenssichere Zeichen (Buchstaben/Ziffern/Punkt/Unterstrich/Bindestrich –
+// deckt reguläre Owner-/Repo-Namen ab). Unpassende Werte liefern null
+// (still ignorieren, KEIN Fehler-Banner für einen kaputten/manipulierten
+// Query-Parameter).
+function sanitizeGhName(raw) {
+  const v = String(raw || "").trim();
+  if (!v || v.length > CONNECT_PREFILL_MAX_LEN || !GH_NAME_RE.test(v)) return null;
+  return v;
+}
 
 // Liest ?owner=…&repo=… aus einem Such-String (window.location.search) und
 // liefert { owner, repo } NUR wenn BEIDE Felder gültig sind – ein
@@ -4285,16 +4298,11 @@ export default function NotizbuchApp() {
 
   const changeModel = (id) => setModel(id);
 
-  // Umzug in die neue Android-App (#143): in Ladebildschirm UND App jeweils
-  // erstes Kind der Wurzel, damit React ihn beim Wechsel nicht neu einhängt.
-  const umzug = <AppUmzug verbunden={!!settings} />;
-
   /* ---------- Ladebildschirm ---------- */
   if (!loaded) {
     return (
-      <div className="h-screen w-full flex flex-col bg-slate-100">
-        {umzug}
-        <div className="flex-1 flex items-center justify-center gap-2 text-slate-500">
+      <div className="h-screen w-full flex items-center justify-center bg-slate-100">
+        <div className="flex items-center gap-2 text-slate-500">
           <Loader2 size={18} className="animate-spin" />
           <span className="text-sm">Wissensbasis wird geladen …</span>
         </div>
@@ -4326,7 +4334,7 @@ export default function NotizbuchApp() {
 
   return (
     <div className="h-screen w-full flex flex-col bg-slate-100 text-slate-900 font-sans">
-      {umzug}
+      <AppUpdate />
 
       {/* Kopfzeile */}
       {/* Review-Fix (Runde "Nachbesserung", PFLICHT/gelb): gap-2 sprengte bei

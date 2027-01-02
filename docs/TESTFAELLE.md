@@ -2808,12 +2808,12 @@ Der Tester-Agent bedient nur Chromium und meldet diesen Fall daher als
 ÜBERSPRUNGEN; die automatische Absicherung sind die Unit-Tests in
 `tests/github.test.js` (Block „cache:no-cache an jedem GitHub-Request“).
 
-## I. Android-App (die neue App, APK 2.1, DECISIONS #140, #143 und #144)
+## I. Android-App (APK 2.1, DECISIONS #140, #143, #144 und #146)
 
-I0 prüft die Web-Verdrahtung der Brücke und I0b den Umzug OHNE Gerät im
-Browser. I1–I14 laufen am Android-Handy des Nutzers mit der neuen App (Release
-„android-apk“, Anleitung `android/README.md`; sie wird NEBEN der alten App
-installiert) und sind [MANUELL][NUTZER]: Der Tester-Agent hat kein Gerät und
+I0 prüft die Web-Verdrahtung der Brücke und I0c den Update-Hinweis OHNE Gerät
+im Browser. I2–I14 laufen am Android-Handy des Nutzers mit der Android-App
+(Release „android-apk“, Anleitung `android/README.md`) und sind
+[MANUELL][NUTZER]: Der Tester-Agent hat kein Gerät und
 meldet sie immer als ÜBERSPRUNGEN, nie als Fehlschlag. Bei Problemen fügt der
 Nutzer den Text aus „Diagnose anzeigen“ (I10) in den Chat ein.
 
@@ -2891,17 +2891,12 @@ und `__bf('end')` beenden die Sitzung still (kein Hinweis).
 schließen und neu öffnen → der Abschnitt `[data-android-speech]` ist NICHT
 vorhanden (Normalfall im Browser).
 
-**I0b [OFFEN] Umzug-Simulation im Browser (v7.62, DECISIONS #143).** Spielt
-alte und neue App in einem 360 px breiten iframe derselben Seite, mit
-erfundenen Werten. Der iframe bekommt einen Ersatz für `localStorage` und
-beantwortet GitHub/Anthropic selbst mit 401: Die echte Verbindung wird weder
-gelesen noch überschrieben, es geht nichts hinaus. Auf der live deployten App
-ausführen:
+**I0c [OFFEN] Update-Hinweis für eine veraltete App (v7.64, DECISIONS #146).**
+Spielt die App in einem 360 px breiten iframe derselben Seite, mit erfundenen
+Werten. Der iframe bekommt einen Ersatz für `localStorage` und beantwortet
+GitHub/Anthropic selbst mit 401: Die echte Verbindung wird weder gelesen noch
+überschrieben, es geht nichts hinaus. Auf der live deployten App ausführen:
 ```js
-window.__SET = { owner: 'qa-umzug', repo: 'qa-umzug-data', pat: 'TEST-PAT-123', apiKey: 'TEST-KEY-123',
-  linkProviders: [{ id: 'qa-prov', type: 'custom', name: 'Prüf-Anbieter', prefix: 'https://qa.example.com/', icon: '', pat: '', email: '' }] };
-window.__nutzlast = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ v: 1, settings: s }))))
-  .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 window.__warte = async (fn) => {
   const t0 = Date.now();
   while (Date.now() - t0 < 30000) {
@@ -2910,13 +2905,13 @@ window.__warte = async (fn) => {
   }
   return false;
 };
-window.__frame = () => document.getElementById('umzug-frame');
+window.__frame = () => document.getElementById('update-frame');
 window.__d = () => window.__frame().contentDocument;
-window.__start = async ({ alt = false, settings = null, nutzlast = null } = {}) => {
+window.__start = async (code) => {
   window.__frame()?.remove();
-  window.__sp = settings ? { 'notizbuch:settings': JSON.stringify(settings) } : {};
-  window.__nl = nutzlast;
-  const vorlage = function (alt) {
+  window.__sp = { 'notizbuch:settings': JSON.stringify({ owner: 'qa-update', repo: 'qa-update-data',
+    pat: 'TEST-PAT-123', apiKey: 'TEST-KEY-123' }) };
+  const vorlage = function (code) {
     const p = window.parent;
     Object.defineProperty(window, 'localStorage', { configurable: true, value: {
       qa: true,
@@ -2929,26 +2924,16 @@ window.__start = async ({ alt = false, settings = null, nutzlast = null } = {}) 
     window.fetch = (u, o) => (String((u && u.url) || u).match('api[.](github|anthropic)[.]com')
       ? Promise.resolve(new Response('{"message":"QA-Attrappe"}', { status: 401 }))
       : echt(u, o));
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    if (alt) {
-      Object.defineProperty(navigator, 'userAgent', { configurable: true,
-        get: () => 'Mozilla/5.0 (Linux; Android 14; QA; wv) AppleWebKit/537.36' });
-    } else {
-      window.NotizbuchAndroid = {
-        getInfo: () => JSON.stringify({ bridge: 1, sdk: 34, mic: 'granted' }),
-        speechStart() {}, speechStop() {}, speechAbort() {},
-        requestImport: () => queueMicrotask(() => {
-          const n = p.__nl; p.__nl = null;
-          if (n) window.__notizbuchAndroidImport(n);
-        }),
-      };
-    }
+    window.NotizbuchAndroid = {
+      getInfo: () => JSON.stringify({ bridge: 1, sdk: 34, mic: 'granted', appVersionCode: code }),
+      speechStart() {}, speechStop() {}, speechAbort() {},
+    };
   };
   const html = await (await fetch(location.pathname, { cache: 'no-store' })).text();
   const f = document.createElement('iframe');
-  f.id = 'umzug-frame';
+  f.id = 'update-frame';
   f.style.cssText = 'position:fixed;top:0;left:0;width:360px;height:700px;z-index:9999;background:#fff';
-  f.srcdoc = html.replace('<head>', () => '<head><script>(' + vorlage + ')(' + alt + ')</' + 'script>');
+  f.srcdoc = html.replace('<head>', () => '<head><script>(' + vorlage + ')(' + code + ')</' + 'script>');
   document.body.appendChild(f);
   await window.__warte(() => window.__d().querySelector('button[title="Einstellungen"]'));
   // Muss true sein, sonst greift der Ersatzspeicher nicht: dann abbrechen.
@@ -2956,61 +2941,17 @@ window.__start = async ({ alt = false, settings = null, nutzlast = null } = {}) 
 };
 ```
 Jeder `await __start(…)` muss `true` liefern; bei `false` nichts anklicken, den
-iframe entfernen und den Fall als ÜBERSPRUNGEN mit Grund melden. Nach jedem
-Schritt mit `__warte` auf das erwartete Element warten.
-(a) Normaler Browser (ohne iframe): `document.querySelector(
-'[data-umzug-hinweis]')` und `'[data-umzug-dialog]'` sind `null`.
-(b) `await __start({ alt: true })` → in `__d()`: `[data-umzug-hinweis]` mit „Es
-gibt eine neue App mit Spracheingabe.“ und `a[data-umzug-apk]` „1.
-Herunterladen“ (href
+iframe entfernen und den Fall als ÜBERSPRUNGEN mit Grund melden. Der
+Einstellungs-Dialog mit Verbindungsfehler ist hier normal.
+(a) `await __start(2)` → in `__d()`: `[data-app-update-hinweis]` mit „Für die
+App gibt es ein Update.“, der Zeile „Danach die heruntergeladene Datei öffnen
+…“ und `a[data-app-update]` „Jetzt aktualisieren“ (href
 `https://github.com/tschachim/notizbuch-app/releases/download/android-apk/notizbuch.apk`,
-NICHT anklicken); KEIN `[data-umzug-senden]`.
-(c) `await __start({ alt: true, settings: __SET })` (der Einstellungs-Dialog
-mit Verbindungsfehler ist hier normal) → `[data-umzug-senden]` „2. In neue App
-übernehmen“ ist da. `.click()` → nach ca. 2,5 s (im verdeckten Tab später)
-steht im Hinweis „Es hat sich keine neue App geöffnet. Bitte zuerst Schritt 1:
-herunterladen und installieren.“. Das `outerHTML` des Hinweises enthält weder
-„TEST-PAT-123“ noch „TEST-KEY-123“ noch „notizbuch-umzug“. Die Browser-Meldung,
-dass für „notizbuch-umzug“ kein Programm registriert ist, ist erwartet (kein
-Finding, auch nicht in H2). Knopf mit `aria-label="Hinweis ausblenden"` → der
-Hinweis verschwindet.
-(d) `await __start({ nutzlast: __nutzlast(__SET) })` → `[data-umzug-dialog]`
-mit „Verbindung aus der alten App übernehmen?“ und
-„qa-umzug/qa-umzug-data“, ohne „wird ersetzt“; Fokus
-(`__d().activeElement.textContent`) ist „Abbrechen“; der Dialog enthält weder
-PAT noch Key; er passt in die Breite. „Abbrechen“ klicken → Dialog weg,
-`__sp['notizbuch:settings']` ist `undefined`.
-(e) `await __start({ settings: { ...__SET, owner: 'qa-alt', repo: 'qa-alt-data' },
-nutzlast: __nutzlast(__SET) })` → zusätzlich „Die bestehende Verbindung zu
-qa-alt/qa-alt-data wird ersetzt.“. `[data-umzug-annehmen]` „Übernehmen“
-klicken → der iframe lädt neu; danach ist
-`JSON.parse(__sp['notizbuch:settings'])` feldgleich mit `__SET` (samt
-`linkProviders`), und es erscheint kein Dialog mehr.
-(f) `await __start({ nutzlast: 'abc' })` → Dialog „Umzug aus der alten App“ mit
-„Die Daten aus der alten App waren nicht lesbar. Bitte dort noch einmal auf „In
-neue App übernehmen“ tippen.“, Knopf „Schließen“, kein
-`[data-umzug-annehmen]`. Escape (`__d().dispatchEvent(new
-(__frame().contentWindow.KeyboardEvent)('keydown', { key: 'Escape', bubbles:
-true }))`) schließt ihn; vor dem Escape rund 500 ms warten, sonst hängt der
-Tastatur-Listener noch nicht (Fehlalarm im Lauf zu v7.63).
+NICHT anklicken), mindestens 40 px hoch. Kein Überlauf:
+`__d().documentElement.scrollWidth <= 360`. Knopf
+`[aria-label="Hinweis ausblenden"]` im Hinweis → der Hinweis verschwindet.
+(b) `await __start(3)` → kein `[data-app-update-hinweis]`.
 Danach aufräumen (Punkt 8 unten).
-
-**I1 [MANUELL][NUTZER] Umzug in die neue App (v7.62, DECISIONS #143).**
-Voraussetzung: Website v7.62 und das neue Release sind veröffentlicht, die alte
-App ist verbunden. (a) Alte App öffnen (ggf. ganz schließen und neu starten):
-oben steht „Es gibt eine neue App mit Spracheingabe.“. NOCH NICHT
-installieren, „2. In neue App übernehmen“ antippen → nach wenigen Sekunden „Es
-hat sich keine neue App geöffnet. Bitte zuerst Schritt 1: herunterladen und
-installieren.“ (b) „1. Herunterladen“ antippen, `notizbuch.apk` installieren
-(Play-Protect-Hinweis bestätigen): beide Apps sind vorhanden. (c) In der alten
-App „2. In neue App übernehmen“ antippen → die neue App öffnet sich mit dem
-Dialog „Verbindung aus der alten App übernehmen?“ und Owner/Repo →
-„Übernehmen“. Erwartet: die App lädt neu, Notizbücher und Link-Provider sind
-da, der Mikro-Knopf ist sichtbar, nichts musste eingetippt werden. (d) Bei
-noch laufender neuer App erneut in die alte wechseln und 2 antippen: der Dialog
-erscheint genau einmal → „Abbrechen“, die Verbindung bleibt. Einstellungen →
-„Spracheingabe (Android-App)“ → „Diagnose anzeigen“ nennt
-`"appVersionName":"2.1"` und `"bridge":1`, aber keine Zugangsdaten.
 
 **I2 [MANUELL][NUTZER] Erstes Antippen: Dialog und Live-Text (Hauptfall).**
 Mikro-Knopf antippen → Android-Dialog „Mikrofon“ erscheint → „Bei Nutzung der
@@ -3128,8 +3069,7 @@ prüfen).
    den QA-Text aus dem Chat-Eingabefeld löschen und den Einstellungs-Dialog
    schließen. Zur Kontrolle den Einstellungs-Dialog neu öffnen: der Abschnitt
    „Spracheingabe (Android-App)“ darf NICHT mehr erscheinen.
-8. Wurde I0b ausgeführt: `__frame()?.remove();` und `delete window.__SET,
-   delete window.__nutzlast, delete window.__warte, delete window.__frame,
-   delete window.__d, delete window.__start, delete window.__sp,
-   delete window.__nl;`. Damit ist auch der Ersatz-`localStorage` weg; der
+8. Wurde I0c ausgeführt: `__frame()?.remove();` und `delete window.__warte,
+   delete window.__frame, delete window.__d, delete window.__start,
+   delete window.__sp;`. Damit ist auch der Ersatz-`localStorage` weg; der
    echte wurde nicht beschrieben.

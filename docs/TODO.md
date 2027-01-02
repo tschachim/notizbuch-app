@@ -6,9 +6,9 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
 
 ## Aus der v7.62-Runde (Modelle und App-Umzug, DECISIONS #142/#143)
 
-- [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach dem Umzug auf ein
-      ANDERES Repo (ebenso Abmelden, Neuladen, anderes Repo verbinden) erkennt
-      der erste `connect` den Wechsel nicht; lokale Post-its des alten Repos
+- [ ] **Post-its beim Repo-Wechsel über Neuladen.** Nach Abmelden, Neuladen
+      und Verbinden mit einem ANDEREN Repo erkennt der erste `connect` den
+      Wechsel nicht; lokale Post-its des alten Repos
       können ins neue geschrieben werden. Möglicher Fix: Marke vor dem
       Neuladen, die `connect` als Repo-Wechsel auswertet. DECISIONS #143,
       Restrisiko (8).
@@ -22,10 +22,13 @@ Versions- und DECISIONS-Verweis gestrichen, nicht gelöscht.
       Container-ID bei Fortsetzungen (ungeprüft); Standard-`effort` jetzt
       `medium`; `MAX_TOKENS` 16000 auch für Haiku 5.5. `src/lib/anthropic.js`,
       DECISIONS #142.
-- [ ] **App-Umzug nach dem Umstieg zurückbauen? (Nutzer fragen).** Hat der
-      Nutzer die neue App, werden Hinweis und Link-Bau nicht mehr gebraucht.
-      `src/components/AppUmzug.jsx`, `src/lib/appUmzug.js`, `ImportActivity`,
-      DECISIONS #143.
+- [x] **App-Umzug nach dem Umstieg zurückbauen? (Nutzer fragen).** Erledigt in
+      v7.64 (DECISIONS #146): Website-Teil ausgebaut.
+- [ ] **Beim nächsten APK: Umzugs-Empfänger entfernen.** `ImportActivity`, ihr
+      Manifest-Eintrag, der `requestImport`/`deliver`-Teil in `MainActivity`
+      und `SpeechBridge` sowie der Umstiegs-Satz in den Release-Notes
+      (`.github/workflows/android.yml`). `APK_VERSION_CODE` mit erhöhen und
+      nach dem Push prüfen, dass der Job „release“ grün ist. DECISIONS #146.
 - [ ] **Editor-Popover bei schmalem Desktop-Fenster (🔵, E2E D24).** Bei
       1024×768 ragen „Link einfügen“ (57 px), „Textmarker“ (25 px) und
       „Schriftfarbe“ (16 px) rechts aus dem Fenster; bedienbar bleiben sie.

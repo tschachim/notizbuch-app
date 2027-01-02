@@ -19155,3 +19155,23 @@ aus `referenz-app.jsx` übernommen.
        (Feld schreibgeschützt, keine Tastatur) sendet man damit erst nach dem
        Ende des Diktats.
      - `send()`, `dictation.js` und die Datenwege sind unverändert.
+
+146. **v7.64: App-Umzug aus der Website ausgebaut, Update-Knopf für eine
+     veraltete Android-App.** Ergänzt #143 (bleibt als Geschichte stehen).
+     - **Anlass.** Der Nutzer ist umgezogen („alte app ist gelöscht“) und
+       wollte den Hinweis weg („Ja, entfernen“). Er hat noch die Fassung 2.0
+       und bekam kein Update angeboten: „mach das wie vorher mit einemm knopf
+       in der app, ich will keine umstände“.
+     - **Weg.** `AppUmzug.jsx`, `appUmzug.js` und ihre Tests, samt dem Knopf,
+       der PAT und API-Key an eine andere App übergab. `sanitizeGhName` steht
+       wieder in `App.jsx`.
+     - **Update-Knopf.** `src/components/AppUpdate.jsx`: Meldet die Brücke
+       einen ganzzahligen `appVersionCode` unter `APK_VERSION_CODE`, zeigt die
+       geladene App einen Link auf das Release-APK; sonst nichts (Browser, App
+       1.0 ohne Brücke). `APK_VERSION_CODE` muss dem `versionCode` in
+       `android/app/build.gradle` gleichen; ein Test vergleicht beide.
+     - **Bleibt in der APK.** `ImportActivity` und `requestImport`: Ein Ausbau
+       verlangte ein weiteres Update. Die Website ruft `requestImport` nicht
+       mehr auf und meldet keine Empfangsfunktion an; die Nutzlast eines
+       fremden Links bliebe nur im Speicher der App und erreicht die Seite
+       nicht. Entfernen beim nächsten APK (docs/TODO.md).
