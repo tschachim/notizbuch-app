@@ -9,28 +9,22 @@ im Chat benutzen.
 Download (fester Link):
 https://github.com/tschachim/notizbuch-app/releases/download/android-apk/notizbuch.apk
 
-## Umstieg von Version 1.0 auf die neue App
+## Erstinstallation
 
-Seit Version 2.0 hat die App eine eigene Kennung (DECISIONS #143). Sie wird
-**neben** der alten App installiert und übernimmt deren Verbindung (Owner, Repo,
-PAT, API-Key, Link-Provider). Nichts muss neu eingetippt werden. Beide Apps
-heißen „Notizbuch“; die alte erkennt man in der App-Info an Version 1.0, nach
-dem Umzug kann sie weg.
-
-1. Die alte App öffnen. Oben steht „Es gibt eine neue App mit
-   Spracheingabe.“
-2. „1. Herunterladen“ antippen, `notizbuch.apk` öffnen und installieren; ggf.
-   „Installation aus dieser Quelle erlauben“ bestätigen. Hinweise von Play
-   Protect („unbekannte App“) mit „Trotzdem installieren“ bestätigen.
-3. Zurück in der alten App „2. In neue App übernehmen“ antippen.
-4. In der neuen App „Übernehmen“ antippen.
-5. Mikrofon-Knopf im Chat antippen → Android fragt nach dem Mikrofon →
+1. `notizbuch.apk` über den Link oben herunterladen.
+2. Die Datei öffnen und installieren; ggf. „Installation aus dieser Quelle
+   erlauben“ bestätigen. Hinweise von Play Protect („unbekannte App“) mit
+   „Trotzdem installieren“ bestätigen.
+3. Die App öffnen und die Verbindung in den Einstellungen eintragen (Owner,
+   Repo, PAT, API-Key).
+4. Mikrofon-Knopf im Chat antippen → Android fragt nach dem Mikrofon →
    **„Bei Nutzung der App zulassen“**. Sprechen; der Text erscheint im Feld.
 
 ## Spätere Updates
 
-Neues APK über denselben Link herunterladen und einfach darüber installieren
-(„Aktualisieren“). Verbindung, PAT und API-Key bleiben erhalten.
+Ist die installierte App veraltet, zeigt sie selbst oben den Knopf „Jetzt
+aktualisieren“ (DECISIONS #146). Die heruntergeladene Datei öffnen und
+„Aktualisieren“ antippen. Verbindung, PAT und API-Key bleiben erhalten.
 
 ## Spracheingabe in der App
 
@@ -84,7 +78,9 @@ Neues APK über denselben Link herunterladen und einfach darüber installieren
   erst dann das Release „android-apk“. Scheitert etwas, bleibt das alte Release
   unverändert.
 - `versionCode` in `android/app/build.gradle` bei **jeder** APK-Änderung um 1
-  erhöhen. Der Job „release“ scheitert absichtlich, wenn der versionCode nicht
+  erhöhen und `APK_VERSION_CODE` in `src/components/AppUpdate.jsx` mit (ein
+  Test vergleicht beide). Nach dem Push prüfen, dass der Job „release“ grün
+  ist: Bis dahin bietet die Website ein Update an, das es noch nicht gibt. Der Job „release“ scheitert absichtlich, wenn der versionCode nicht
   größer ist als der des veröffentlichten APK – auch bei einem Push auf
   `main`, der nur den Workflow ändert. Das bisherige Release bleibt dann
   unberührt; für eine reine Workflow-Änderung ist das Rot also erwartet.
